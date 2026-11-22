@@ -19,6 +19,7 @@ import {
   REACTION_MS,
   ROLLBACK,
   ROPE_END,
+  TRACE_MS,
   TRACK,
 } from "./constants";
 import { botRandom } from "../sim/bots";
@@ -246,6 +247,10 @@ describe("«Замри!»", () => {
 });
 
 describe("«Пряник»", () => {
+  it("на обводку — ровно 30 секунд в обычном темпе", () => {
+    expect(TRACE_MS).toBe(30_000);
+  });
+
   it("фигуры в коробках — одни на всех, тайна до unbox: ни телефон, ни экран не знают", () => {
     const w = new World(8, {}, "ginger");
     w.cmd("start");
@@ -332,11 +337,10 @@ describe("«Стулья»", () => {
     expect(chairsFails(st)).toBe(2);
   });
 
-  it("заход: музыка 12–30 с, стулья через 0,3–1,5 с после остановки, окно 3 с; обманка не у краёв", () => {
+  it("заход: музыка ровно 60 с, стулья через 0,3–1,5 с после остановки, окно 3 с; обманка не у краёв", () => {
     for (let k = 0; k < 200; k += 1) {
       const r = newRound(botRandom(`c${k}`), 0, ["a"], 1, (ms) => ms);
-      expect(r.stopAt).toBeGreaterThanOrEqual(12_000);
-      expect(r.stopAt).toBeLessThanOrEqual(30_000);
+      expect(r.stopAt).toBe(60_000);
       expect(r.appearAt - r.stopAt).toBeGreaterThanOrEqual(300);
       expect(r.appearAt - r.stopAt).toBeLessThanOrEqual(1500);
       expect(r.closeAt - r.appearAt).toBe(3000);

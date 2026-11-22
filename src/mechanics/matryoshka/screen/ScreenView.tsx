@@ -26,5 +26,5 @@ export function MatryoshkaHallView({ session, content }: ViewProps<MatContent>) 
   const offset = useMemo(() => (synced ? () => clock.offset() + (Date.now() - (performance.timeOrigin + performance.now())) : () => null), [synced]);
   // Итог после завершения (комната закрыта) — по таблице лидеров платформы.
   const board = useMemo(() => rankedLeaderboard(session.leaderboard ?? {}).map((r) => ({ id: r.id, name: r.name, score: r.score, place: r.place })), [session.leaderboard]);
-  return <MatryoshkaScreen link={link} code={session.code} sessionFinished={session.state.phase === "finished"} fallbackBoard={board} fallbackStyle={content.style} synced={offset} />;
+  return <MatryoshkaScreen link={link} code={session.code} sessionFinished={session.state.phase === "finished"} fallbackBoard={board} fallbackStyle={content.style} synced={offset} hostMusicPlaying={Boolean(session.state.music?.playing)} />;
 }

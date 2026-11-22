@@ -356,10 +356,11 @@ function Console({ session }: { session: Session }) {
         window.scrollTo({ top: 0, behavior: "smooth" });
       },
     });
-  // Самостоятельная игра («Олимп») ведётся своим пультом: общие звуки, музыка и слайды не нужны.
+  // Самостоятельная игра («Олимп») ведётся своим пультом: общие звуки и слайды не нужны.
+  // Если механика ведёт собственную музыку (`ownMusic`), её вкладка «Музыка» всё же доступна для загруженного трека ведущего.
   const standalone = Boolean(mechanic?.standalone);
   const tools = withScreen && !standalone;
-  const tabs = PULT_TABS.filter((t) => tools || !t.screenOnly);
+  const tabs = PULT_TABS.filter((t) => tools || (t.id === "music" && withScreen && mechanic?.ownMusic) || !t.screenOnly);
   const apply = (change: SessionChange) => sessionsRepo.apply(session.id, change);
 
   /** Жеребьёвка: жребий среди участников таблицы, слайд с монеткой и (если игра умеет) право первого хода. */

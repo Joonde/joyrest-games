@@ -29,7 +29,7 @@ export function chairsFor(round: number, n: number, T: number, A: number): numbe
   return Math.max(T, Math.min(n, Math.round(base * q)));
 }
 
-/** Заход: музыка 12–30 с (с темпом), обманка 30% (не у краёв), стулья через 0,3–1,5 с после остановки. */
+/** Заход: музыка ровно 60 с (с темпом), обманка 30% (не у краёв), стулья через 0,3–1,5 с после остановки. */
 export function newRound(rand: () => number, t: number, players: string[], chairs: number, musicMs: (ms: number) => number): ChairRound {
   const music = musicMs(MUSIC_MIN_MS + Math.floor(rand() * (MUSIC_MAX_MS - MUSIC_MIN_MS + 1)));
   const stopAt = t + music;

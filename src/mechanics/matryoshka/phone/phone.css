@@ -289,6 +289,18 @@
   border: 1.5px solid var(--mt-line);
   border-radius: 18px;
   padding: 14px 16px;
+  box-shadow:
+    0 8px 22px rgba(20, 36, 79, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.62);
+}
+.mtp[data-style="night"] .mtp-card {
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(243, 210, 122, 0.12);
+}
+.mtp .mt-doll,
+.mtp .mt-turn {
+  filter: drop-shadow(0 8px 7px rgba(20, 20, 24, 0.2));
 }
 .mtp-card--bad {
   border-color: var(--mt-bad);

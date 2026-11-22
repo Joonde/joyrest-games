@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { categoryTitle, durationLabel, folderNames, nextInCategory, TRACK_CATEGORIES } from "../../core/music";
 import { matchesSearch } from "../../core/search";
-import { DEFAULT_MIX, isClipped, tracksRepo, useLoad, type MixState, type Session, type SessionChange, type Track, type TrackCategory } from "../../data";
-
-const EMPTY = { mine: [] as Track[], library: [] as Track[] };
+import { DEFAULT_MIX, isClipped, tracksRepo, type MixState, type Session, type SessionChange, type Track, type TrackCategory } from "../../data";
+import { addTrack, useTrackList } from "./TrackPicker";
+import { UploadTrackButton } from "./uploadTrack";
 
 function rev(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
@@ -16,7 +16,7 @@ function rev(): string {
  */
 export function MusicPanel({ session, onApply }: { session: Session; onApply: (change: SessionChange) => Promise<void> }) {
   const repo = tracksRepo;
-  const [state] = useLoad(() => (repo ? repo.list() : Promise.resolve(EMPTY)), [repo]);
+  const { tracks: loadedTracks, failed: tracksFailed } = useTrackList();
   const [filter, setFilter] = useState<TrackCategory | "all">("all");
   /** Папка («all» — все) и поиск по названию — треков бывает много (решение владельца 15 октября 2026). */
   const [folder, setFolder] = useState<string>("all");
@@ -31,10 +31,9 @@ export function MusicPanel({ session, onApply }: { session: Session; onApply: (c
   useEffect(() => setMixLocal(serverMix), [serverMix.music, serverMix.effects, serverMix.muted]); // синхронизация с другим пультом
 
   const tracks = useMemo(() => {
-    if (state.status !== "ready") return [];
     const seen = new Set<string>();
-    return [...state.data.mine, ...state.data.library].filter((t) => t.ready && !seen.has(t.id) && seen.add(t.id));
-  }, [state]);
+    return (loadedTracks ?? []).filter((t) => t.ready && !seen.has(t.id) && seen.add(t.id));
+  }, [loadedTracks]);
 
   if (!repo) return null;
 
@@ -85,10 +84,16 @@ export function MusicPanel({ session, onApply }: { session: Session; onApply: (c
         </div>
       )}
 
-      {state.status === "loading" && <p className="muted">Загружаем треки…</p>}
-      {state.status === "ready" && tracks.length === 0 && (
-        <p className="muted">Треков пока нет. Загрузите их в студии на вкладке «Музыка».</p>
-      )}
+      <UploadTrackButton
+        onUploaded={(track) => {
+          addTrack(track);
+          play(track);
+        }}
+      />
+      <p className="muted small">После загрузки трек сразу начнёт играть на экране зала и заменит встроенную музыку игры.</p>
+      {loadedTracks === null && !tracksFailed && <p className="muted">Загружаем треки…</p>}
+      {tracksFailed && <p className="error small" role="alert">Не удалось загрузить список треков. Проверьте интернет.</p>}
+      {loadedTracks !== null && tracks.length === 0 && <p className="muted">Треков пока нет — загрузите свой прямо здесь.</p>}
       {tracks.length > 0 && (
         <>
           <div className="chips-row" role="group" aria-label="Для чего">

@@ -30,6 +30,8 @@ export interface ScreenProps {
   /** Сдвиг сверенных часов «сервер − местные» (`GET /api/time`) или null, пока не сверили. */
   synced?: () => number | null;
   reduced?: boolean;
+  /** Загруженная ведущим музыка: встроенная плясовая игры на это время молчит. */
+  hostMusicPlaying?: boolean;
 }
 
 export function localNow(): number {
@@ -73,7 +75,7 @@ function notesFor(m: ScreenModel, board: Board, t: number, lobbyFrom: number): N
   return [];
 }
 
-export function MatryoshkaScreen({ link, code, sessionFinished = false, fallbackBoard = [], fallbackStyle = "sunny", now = localNow, synced, reduced }: ScreenProps) {
+export function MatryoshkaScreen({ link, code, sessionFinished = false, fallbackBoard = [], fallbackStyle = "sunny", now = localNow, synced, reduced, hostMusicPlaying = false }: ScreenProps) {
   const [m, setM] = useState<ScreenModel>(() => emptyScreen(now()));
   const model = useRef(m);
   const [take, setTake] = useState(false);
@@ -169,9 +171,10 @@ export function MatryoshkaScreen({ link, code, sessionFinished = false, fallback
   boardRef.current = board;
   const lobbyFrom = useRef(local);
   const musicKey = `${board}|${m.paused ? 1 : 0}|${m.view?.trial?.index ?? -1}|${(m.view?.trial?.play?.kind === "chairs" && m.view.trial.play.round) || 0}`;
+  // Пока ведущий включил загруженный трек, синтезированная музыка игры не накладывается на него.
   useEffect(() => {
     seq.clear();
-    if (!soundOn || m.paused) return;
+    if (!soundOn || m.paused || hostMusicPlaying) return;
     const h = window.setInterval(() => {
       seq.feed(notesFor(model.current, boardRef.current, getNowRef.current(), lobbyFrom.current), getNowRef.current());
     }, 100);
@@ -179,7 +182,7 @@ export function MatryoshkaScreen({ link, code, sessionFinished = false, fallback
       window.clearInterval(h);
       seq.clear();
     };
-  }, [musicKey, soundOn, seq]);
+  }, [musicKey, soundOn, seq, hostMusicPlaying]);
   // Фраза сменилась (пауза сдвинула моменты, «Назад») — запланированное по старым моментам снять.
   const phraseKey = m.view?.trial?.play?.kind === "freeze" ? `${m.view.trial.play.phrase?.start ?? ""}:${m.view.trial.play.phrase?.at ?? ""}` : "";
   useEffect(() => {

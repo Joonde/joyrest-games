@@ -10,8 +10,8 @@ import "./editor.css";
 
 const TRIALS: Record<TrialKind, { title: string; hint: string }> = {
   freeze: { title: "1. Замри!", hint: "Всегда первое. Удержание зоны на телефоне, взгляд Матрёшки, откат на треть пути." },
-  ginger: { title: "Пряник", hint: "Выбор коробки и обводка одной из четырёх фигур." },
-  chairs: { title: "Стулья", hint: "Три захода, выбор стула на телефоне после остановки музыки." },
+  ginger: { title: "Пряник", hint: "Выбор коробки и 30 секунд обводки одной из четырёх фигур." },
+  chairs: { title: "Стулья", hint: "Три захода по 60 секунд музыки, затем выбор стула на телефоне." },
   rope: { title: "Канат", hint: "Две стороны, частые касания; болельщики помогают рывками." },
   hopscotch: { title: "Классики", hint: "Ледяные ряды, смельчаки и выбор клетки вслепую." },
 };
@@ -50,7 +50,7 @@ export function MatryoshkaEditorView({ content, onChange, editable }: EditorProp
     <section className="card stack">
       <h2>⚙️ Правила и настройки</h2>
       <p className="muted small">Дворовые игры на вылет для 6–100 гостей, каждый сам. Сердечки — жизни, выбывшие остаются болельщиками. Финал — «Камень, ножницы, бумага». Экран зала обязателен.</p>
-      <p className="meta"><span>Включено испытаний: {enabled}</span><span>≈ {enabled === 5 ? "20–25" : `${Math.max(8, enabled * 4)}–${Math.max(12, enabled * 5)}`} минут</span></p>
+      <p className="meta"><span>Включено испытаний: {enabled}</span><span>≈ {enabled === 5 ? "22–28" : `${Math.max(8, enabled * 4)}–${Math.max(12, enabled * 6)}`} минут</span></p>
       {errors.length > 0 && <p className="error" role="alert">Перед запуском исправьте отмеченные настройки ниже.</p>}
     </section>
 

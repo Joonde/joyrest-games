@@ -91,10 +91,16 @@
   border-radius: calc(var(--px) * 24);
   padding: calc(var(--px) * 18) calc(var(--px) * 28);
   border: calc(var(--px) * 1.5) solid var(--g-line);
-  box-shadow: 0 calc(var(--px) * 10) calc(var(--px) * 28) rgba(54, 46, 41, 0.14);
+  box-shadow:
+    0 calc(var(--px) * 12) calc(var(--px) * 30) rgba(54, 46, 41, 0.16),
+    0 calc(var(--px) * 2) calc(var(--px) * 5) rgba(54, 46, 41, 0.08),
+    inset 0 calc(var(--px) * 1.5) 0 rgba(255, 255, 255, 0.72);
 }
 .mts--night .mts-plate {
-  box-shadow: 0 calc(var(--px) * 10) calc(var(--px) * 30) rgba(0, 0, 0, 0.55);
+  box-shadow:
+    0 calc(var(--px) * 12) calc(var(--px) * 32) rgba(0, 0, 0, 0.58),
+    0 calc(var(--px) * 2) calc(var(--px) * 6) rgba(0, 0, 0, 0.3),
+    inset 0 calc(var(--px) * 1.5) 0 rgba(243, 210, 122, 0.14);
 }
 .mts-eyebrow {
   font-weight: 600;
@@ -344,12 +350,14 @@
   height: auto;
   user-select: none;
   pointer-events: none;
+  filter: drop-shadow(0 calc(var(--px) * 12) calc(var(--px) * 8) rgba(20, 20, 24, 0.24));
 }
 .mt-turn {
   position: relative;
   width: 100%;
   aspect-ratio: 424 / 624;
   transform-origin: 50% 90%;
+  filter: drop-shadow(0 calc(var(--px) * 12) calc(var(--px) * 8) rgba(20, 20, 24, 0.24));
 }
 .mt-turn__v {
   position: absolute;

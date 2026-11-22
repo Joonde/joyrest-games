@@ -85,7 +85,7 @@ export const MORE_TIME_MAX_MS = 60_000;
 export const BOXES = 4;
 export const PICK_MS = 10_000;
 export const UNBOX_MS = 5000;
-export const TRACE_MS = 45_000;
+export const TRACE_MS = 30_000;
 export const PIECES = 200;
 /**
  * Полоса допуска «Пряника» — доля ширины поля, своя у каждого стиля. **Строгость решает владелец на живых телефонах на тестовой
@@ -122,8 +122,8 @@ export const SHAPE_MARGIN = 0.05;
 
 // ------------------------------------------------------------ «Стулья»
 export const CHAIR_ROUNDS = 3;
-export const MUSIC_MIN_MS = 12_000;
-export const MUSIC_MAX_MS = 30_000;
+export const MUSIC_MIN_MS = 60_000;
+export const MUSIC_MAX_MS = 60_000;
 export const CHAIRS_DECOY_SHARE = 0.3;
 export const CHAIRS_DECOY_MS = 600;
 /** Обманка — не в первые и не в последние столько мс музыки. */

@@ -9,6 +9,9 @@ import {
   pickCaptain,
   planAutoAssign,
   planDistribution,
+  phoneLobbyStatus,
+  formationPhrase,
+  canCreateTeam,
   plural,
   startBlockers,
   publicFormation,
@@ -176,5 +179,36 @@ describe("командное лобби: когда можно начать иг
 
   it("склонение", () => {
     expect([1, 2, 5, 11, 21, 22, 25].map((n) => plural(n, "гость", "гостя", "гостей"))).toEqual(["гость", "гостя", "гостей", "гостей", "гость", "гостя", "гостей"]);
+  });
+});
+
+describe("телефон гостя в управляемом лобби (1в)", () => {
+  const self = { mode: "self" as const, distributed: false };
+  const random = { mode: "randomTeams" as const, distributed: false };
+  it("в команде — своя команда в любой фазе", () => {
+    expect(phoneLobbyStatus(self, "t1", "lobby")).toBe("team");
+    expect(phoneLobbyStatus(random, "t1", "playing")).toBe("team");
+  });
+  it("«Сами», лобби, без команды — выбор", () => {
+    expect(phoneLobbyStatus(self, null, "lobby")).toBe("choose");
+  });
+  it("«Случайно»: до деления ждём, после — «команды уже собраны»", () => {
+    expect(phoneLobbyStatus(random, null, "lobby")).toBe("waitSplit");
+    expect(phoneLobbyStatus({ ...random, distributed: true }, null, "lobby")).toBe("afterSplit");
+  });
+  it("игра идёт, а команды нет — ждёт ведущего в обоих режимах", () => {
+    expect(phoneLobbyStatus(self, null, "playing")).toBe("waitHost");
+    expect(phoneLobbyStatus({ ...random, distributed: true }, null, "playing")).toBe("waitHost");
+  });
+  it("фраза режима называет число команд и мест", () => {
+    expect(formationPhrase({ mode: "self", teamCount: 6, maxMembers: 10 })).toContain("до 10 человек");
+    expect(formationPhrase({ mode: "randomTeams", teamCount: 6, maxMembers: 5 })).toBe("Ведущий разделит всех на 6 команд случайно — до 5 человек в команде.");
+    expect(formationPhrase({ mode: "randomTeams", teamCount: 2, maxMembers: 2 })).toContain("на 2 команды");
+    expect(formationPhrase({ mode: "randomTeams", teamCount: 1, maxMembers: 3 })).toContain("на 1 команду");
+  });
+  it("создать команду — только «Сами» и пока не исчерпан лимит", () => {
+    expect(canCreateTeam({ mode: "self", teamCount: 6 }, 5)).toBe(true);
+    expect(canCreateTeam({ mode: "self", teamCount: 6 }, 6)).toBe(false);
+    expect(canCreateTeam({ mode: "randomTeams", teamCount: 6 }, 0)).toBe(false);
   });
 });

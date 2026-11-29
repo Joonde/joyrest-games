@@ -161,3 +161,105 @@
 .lob-sheet .btn {
   margin-top: 8px;
 }
+
+/* ------------------------------------------------------------ телефон гостя (часть 1в) */
+
+.lob-phone {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lob-phone__me {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 1.125rem;
+}
+
+.lob-phone__link {
+  flex: none;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.lob-phone__link.is-off {
+  color: var(--color-danger, #c62828);
+}
+
+.lob-phone__state {
+  font-weight: 700;
+  margin: 8px 0 0;
+}
+
+.lob-phone__own {
+  border: 2px solid var(--team-color, var(--color-border));
+}
+
+.lob-phone__dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+  background: var(--team-color, transparent);
+}
+
+.lob-phone__member,
+.lob-phone__team {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.lob-phone__teams {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.lob-phone__team .lob-grow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lob-phone__team-name {
+  font-weight: 700;
+}
+
+/* Капитан отмечен словом, а не только цветом (ТЗ 20.6). */
+.lob-phone__badge {
+  flex: none;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+
+/* Кнопка «Присоединиться» не сжимает «N / мест» и название (ТЗ 20.6, ширина 320 px). */
+.lob-phone__join {
+  flex: none;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 0.9375rem;
+}
+
+.lob-phone__form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.lob-phone__nocap .choice {
+  padding: 12px;
+  align-items: center;
+}

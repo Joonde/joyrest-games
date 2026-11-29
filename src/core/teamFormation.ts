@@ -277,3 +277,35 @@ export function plural(n: number, one: string, few: string, many: string): strin
   if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
   return many;
 }
+
+// ------------------------------------------------------------------ телефон гостя (часть 1в, ТЗ 5.2–5.3, 9.2)
+
+/**
+ * Что показать телефону в управляемом лобби:
+ * - `team` — гость в команде (в лобби — своя карточка; в игре телефон уже показывает игру);
+ * - `choose` — «Сами», лобби, без команды: создать или вступить;
+ * - `waitSplit` — «Случайно», до деления: «Ведущий скоро разделит всех на команды»;
+ * - `afterSplit` — «Случайно», уже разделили, а гость без команды (исключён, не был на связи, пришёл позже);
+ * - `waitHost` — игра идёт, гость без команды: мест не нашлось, ждёт ведущего (ТЗ 9.2).
+ */
+export type PhoneLobbyStatus = "team" | "choose" | "waitSplit" | "afterSplit" | "waitHost";
+
+export function phoneLobbyStatus(formation: Pick<TeamFormation, "mode" | "distributed">, teamId: string | null, phase: "lobby" | "playing" | "finished"): PhoneLobbyStatus {
+  if (teamId !== null) return "team";
+  if (phase !== "lobby") return "waitHost";
+  if (formation.mode === "self") return "choose";
+  return formation.distributed ? "afterSplit" : "waitSplit";
+}
+
+/** Одна фраза о режиме для телефона (ТЗ 5.2). */
+export function formationPhrase(formation: Pick<TeamFormation, "mode" | "teamCount" | "maxMembers">): string {
+  const seats = `до ${formation.maxMembers} ${plural(formation.maxMembers, "человека", "человек", "человек")} в команде`;
+  return formation.mode === "self"
+    ? `Команды собираете вы сами: создайте свою или присоединитесь — ${seats}.`
+    : `Ведущий разделит всех на ${formation.teamCount} ${plural(formation.teamCount, "команду", "команды", "команд")} случайно — ${seats}.`;
+}
+
+/** Можно ли создать ещё одну команду («Сами»): лимит команд не исчерпан. */
+export function canCreateTeam(formation: Pick<TeamFormation, "mode" | "teamCount">, teamsNow: number): boolean {
+  return formation.mode === "self" && teamsNow < formation.teamCount;
+}

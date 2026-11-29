@@ -20,6 +20,7 @@ import {
   isPermanentError,
   participantsRepo,
   retryBriefly,
+  teamLobbyRepo,
   useGuestSignIn,
   useSessionByCode,
   withRetry,
@@ -29,6 +30,7 @@ import {
   type Session,
 } from "../data";
 import { PodiumPhone } from "../components/live/Podium";
+import { NoCaptainToggle, TeamLobbyPhone, useHeartbeat, useManagedLobby, type ManagedLobby } from "../components/live/TeamLobbyPhone";
 import { useWakeLock } from "../components/live/useWakeLock";
 import { EmojiPicker } from "../components/EmojiPicker";
 import { Logo } from "../components/Logo";
@@ -90,6 +92,9 @@ function PlayerScreen({ session, uid }: { session: Session; uid: string }) {
   const [me, setMe] = useState<Participant | null | undefined>(undefined);
   const [team, setTeam] = useState<Participant | null>(null);
   useTheme(session.themeId, session.branding);
+  // Управляемое командное лобби (ТЗ, часть 1в): своя команда и капитанство — из снимка лобби этого телефона.
+  const managed = session.playMode === "teams" && session.teamFormation != null && teamLobbyRepo !== null;
+  const lobby = useManagedLobby(session, managed && Boolean(me));
 
   const reload = useCallback(
     async (isCancelled: () => boolean = () => false) => {
@@ -116,11 +121,28 @@ function PlayerScreen({ session, uid }: { session: Session; uid: string }) {
     };
   }, [reload]);
 
+  // Своё положение в лобби изменилось (создал команду, ведущий разделил или перевёл, опоздавшему нашлось место) —
+  // перечитываем себя; и наоборот: после входа или смены команды — свежий снимок лобби.
+  const myTeamKey = me ? (me.teamId ?? "none") : "";
+  const { refresh } = lobby;
+  useEffect(() => {
+    if (managed && myTeamKey !== "") void refresh();
+  }, [managed, myTeamKey, refresh]);
+  const lobbyKey = lobby.snapshot ? (lobby.snapshot.me ? (lobby.snapshot.me.teamId ?? "none") : "gone") : "";
+  useEffect(() => {
+    if (managed && myTeamKey !== "" && lobbyKey !== "" && lobbyKey !== myTeamKey) void reload().catch(() => undefined);
+  }, [managed, myTeamKey, lobbyKey, reload]);
+
   if (me === undefined) return <Pending skeleton={<PlaySkeleton />} label="Проверяем, играли ли вы уже" />;
+
+  const finished = session.state.phase === "finished";
+  if (managed && me && !finished && (session.state.phase === "lobby" || !me.teamId || !team)) {
+    return <ManagedLobbyPage session={session} me={me} uid={uid} lobby={lobby} />;
+  }
 
   // В режиме команд телефон без команды (или команду убрал ведущий) выбирает команду заново.
   if (!me || (session.playMode === "teams" && (!me.teamId || !team))) {
-    if (session.state.phase === "finished") {
+    if (finished) {
       return (
         <Message title="Игра уже завершена">
           <p>Спасибо, что были с нами!</p>
@@ -128,24 +150,52 @@ function PlayerScreen({ session, uid }: { session: Session; uid: string }) {
         </Message>
       );
     }
-    return <JoinForm session={session} uid={uid} initialName={me?.name ?? rememberedName()} onJoined={reload} />;
+    return <JoinForm session={session} uid={uid} managed={managed} initialName={me?.name ?? rememberedName()} onJoined={reload} />;
   }
 
-  return <InGame session={session} me={me} team={team} uid={uid} onRejoin={() => setMe(null)} />;
+  return (
+    <InGame
+      session={session}
+      me={me}
+      team={team}
+      uid={uid}
+      onRejoin={() => setMe(null)}
+      lobby={managed ? lobby : null}
+    />
+  );
+}
+
+/** Лобби управляемого режима на телефоне: «я на связи» идёт и у гостя без команды — иначе «Случайно» его пропустит. */
+function ManagedLobbyPage({ session, me, uid, lobby }: { session: Session; me: Participant; uid: string; lobby: ManagedLobby }) {
+  useHeartbeat(session.id, uid, true);
+  useWakeLock(true);
+  return (
+    <main className="page page--play">
+      <header className="play-head">
+        <Logo kind="monogram" className="logo--mark" title="JoyRest" />
+        <ClientLogo branding={session.branding} className="client-logo--head" />
+      </header>
+      <TeamLobbyPhone session={session} me={me} uid={uid} lobby={lobby} />
+    </main>
+  );
 }
 
 function JoinForm({
   session,
   uid,
+  managed,
   initialName,
   onJoined,
 }: {
   session: Session;
   uid: string;
+  /** Управляемое лобби: здесь только имя, команду гость выбирает уже в лобби (или её даст ведущий). */
+  managed: boolean;
   initialName: string;
   onJoined: () => Promise<void>;
 }) {
   const teamsMode = session.playMode === "teams";
+  const pickTeam = teamsMode && !managed;
   // Смайлик к имени: прежний (повторный вход) или случайный — в зале разнообразно.
   const remembered = splitEmoji(initialName);
   const [name, setName] = useState(remembered.name);
@@ -199,7 +249,7 @@ function JoinForm({
   }
 
   const loadTeams = useCallback(() => {
-    if (!teamsMode) return;
+    if (!pickTeam) return;
     participantsRepo
       .listTeams(session.id)
       .then((list) => {
@@ -207,7 +257,7 @@ function JoinForm({
         setTeamId((current) => (current === "" && list.length === 0 ? "new" : current));
       })
       .catch(() => setError("Не удалось загрузить команды."));
-  }, [session.id, teamsMode]);
+  }, [session.id, pickTeam]);
 
   useEffect(loadTeams, [loadTeams]);
 
@@ -222,11 +272,11 @@ function JoinForm({
     }
     const plainTeam = cleanName(teamName);
     const cleanTeam = withEmoji(teamEmoji, plainTeam);
-    if (teamsMode && teamId === "") {
+    if (pickTeam && teamId === "") {
       setError("Выберите свою команду или создайте новую.");
       return;
     }
-    if (teamsMode && teamId === "new" && !isValidName(plainTeam)) {
+    if (pickTeam && teamId === "new" && !isValidName(plainTeam)) {
       setError("Придумайте название команды.");
       return;
     }
@@ -234,7 +284,7 @@ function JoinForm({
     setError(null);
     try {
       let joinTeamId: string | null = null;
-      if (teamsMode) {
+      if (pickTeam) {
         joinTeamId = teamId === "new" ? await createOrFindTeam(session.id, uid, cleanTeam) : teamId;
       }
       await participantsRepo.joinAsPlayer(session.id, uid, cleanPlayer, joinTeamId);
@@ -290,7 +340,7 @@ function JoinForm({
         </label>
         {!teamsMode && <EmojiPicker label="Смайлик к имени" value={emoji} onChange={setEmoji} preview={name} previewLabel="Так вас увидят" />}
 
-        {teamsMode && (
+        {pickTeam && (
           <fieldset>
             <legend>Команда</legend>
             {teams.map((t) => (
@@ -323,8 +373,8 @@ function JoinForm({
             {error}
           </p>
         )}
-        {teamsMode && teamId === "" && <p className="muted small">Коснитесь своей команды или «Новая команда».</p>}
-        <button className="btn btn--block" type="submit" disabled={busy || (teamsMode && teamId === "")}>
+        {pickTeam && teamId === "" && <p className="muted small">Коснитесь своей команды или «Новая команда».</p>}
+        <button className="btn btn--block" type="submit" disabled={busy || (pickTeam && teamId === "")}>
           {busy ? "Входим…" : "Играть"}
         </button>
         <p className="muted small">
@@ -448,12 +498,15 @@ function InGame({
   team,
   uid,
   onRejoin,
+  lobby,
 }: {
   session: Session;
   me: Participant;
   team: Participant | null;
   uid: string;
   onRejoin: () => void;
+  /** Управляемое лобби: капитанство из своего снимка, пока пульт не записал его в таблицу; галочка капитана. */
+  lobby: ManagedLobby | null;
 }) {
   const teams = session.playMode === "teams";
   const pid = teams ? (me.teamId ?? me.id) : me.id;
@@ -463,7 +516,8 @@ function InGame({
   }, []);
   const entry = session.leaderboard[pid];
   // Капитана телефоны узнают из таблицы лидеров (её пульт держит в актуальном виде).
-  const captainUid = teams ? (entry?.captainUid ?? team?.captainUid ?? "") : uid;
+  const lobbyCaptain = lobby?.snapshot?.me?.isCaptain ? uid : null;
+  const captainUid = teams ? (entry?.captainUid ?? lobbyCaptain ?? team?.captainUid ?? "") : uid;
   const role: PhoneRole = !teams ? "player" : captainUid === uid ? "captain" : "member";
   const { phase, stage } = session.state;
   const mechanic = getMechanic(session.mechanic);
@@ -725,6 +779,12 @@ function InGame({
       )}
 
       {phase === "finished" && <FinalCard session={session} pid={pid} />}
+
+      {lobby && phase === "playing" && (
+        <div className="card">
+          <NoCaptainToggle session={session} uid={uid} lobby={lobby} isCaptain={role === "captain"} />
+        </div>
+      )}
     </main>
   );
 }

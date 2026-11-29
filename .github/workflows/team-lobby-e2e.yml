@@ -1,0 +1,98 @@
+# Командное лобби, часть 1в (docs/TEAM_LOBBY_AND_COLLABORATION_TZ_2026-11-22.md, 20.4): 50 телефонов в браузере, пульт и
+# экран зала проходят «Сами» и «Случайно». Приложение запускается прямо в сборщике со своей базой PostgreSQL — test и
+# основная версия не трогаются (Claude Code работает на самом сервере: 50 браузеров там мешали бы играм).
+# Только вручную (Run workflow) или коммитом с [lobby] в ветке claude/* (~10 минут). Итог — аннотацией и отчётом
+# team-lobby/report.json со снимками в ветке e2e-shots.
+name: Проверка командного лобби
+
+on:
+  workflow_dispatch:
+    inputs:
+      phones:
+        description: "Сколько телефонов"
+        required: false
+        default: "50"
+  push:
+    branches: ["claude/**"]
+
+permissions:
+  contents: write
+
+jobs:
+  lobby:
+    name: Командное лобби — 50 телефонов
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[lobby]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
+      E2E_ADMIN_EMAIL: owner@example.com
+      E2E_ADMIN_PASSWORD: Owner-Check-Pass-2026!
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Сборка платформы и сервера
+        run: npm run build && npm run build:server
+      - name: База и владелец
+        run: |
+          MIGRATIONS_DIR="$PWD/server/migrations" node build/server/migrate-main.js
+          printf '%s\n%s\n' "$E2E_ADMIN_EMAIL" "$E2E_ADMIN_PASSWORD" | node build/server/admin-password.js
+      - name: Запуск приложения (лобби включено)
+        run: |
+          mkdir -p /tmp/media
+          PORT=8080 PUBLIC_DIR="$PWD/dist" DATA_BACKEND=server MEDIA_DIR=/tmp/media APP_VERSION="$GITHUB_SHA" TEAM_LOBBY=on \
+            PLATFORM_URL=http://localhost:8080 nohup node build/server/main.js > /tmp/server.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://localhost:8080/health && exit 0; sleep 1; done
+          cat /tmp/server.log; exit 1
+      - name: Браузер и демо-квиз
+        run: |
+          mkdir -p /tmp/e2e && cp scripts/e2e/team-lobby.mjs /tmp/e2e/
+          npx tsx -e 'import { DEMO_QUIZ } from "./src/mechanics/quiz/demo"; console.log(JSON.stringify(DEMO_QUIZ));' > /tmp/e2e/demo.json
+          cd /tmp/e2e && npm init -y >/dev/null && npm i --no-audit --no-fund playwright@1.48.2
+          npx playwright install --with-deps chromium || npx playwright install chromium  # зеркало Ubuntu недоступно — у сборщика GitHub системные библиотеки уже есть
+      - name: 50 телефонов, пульт и экран зала
+        working-directory: /tmp/e2e
+        run: node team-lobby.mjs
+        env:
+          E2E_BASE: http://localhost:8080
+          E2E_SHOTS: /tmp/e2e/shots
+          LOBBY_DEMO: /tmp/e2e/demo.json
+          LOBBY_PHONES: ${{ github.event.inputs.phones || '50' }}
+      - name: Журнал приложения
+        if: failure()
+        run: tail -n 120 /tmp/server.log
+      - name: Снимки и отчёт в ветку e2e-shots
+        if: always()
+        run: |
+          [ -d /tmp/e2e/shots ] || exit 0
+          git config user.name "joyrest-ci"
+          git config user.email "ci@joy-rest.ru"
+          git fetch origin e2e-shots 2>/dev/null && git checkout -B e2e-shots FETCH_HEAD || { git checkout --orphan e2e-shots; git rm -rq --cached . 2>/dev/null || true; }
+          rm -rf team-lobby && mkdir -p team-lobby && cp /tmp/e2e/shots/* team-lobby/ 2>/dev/null || true
+          tail -n 200 /tmp/server.log > team-lobby/server-tail.log 2>/dev/null || true
+          git add -A team-lobby
+          if git commit -qm "Проверка командного лобби ${GITHUB_SHA::7}"; then
+            sent=""
+            for i in 1 2 3 4 5; do
+              if out=$(git push -q origin HEAD:e2e-shots 2>&1); then sent=1; break; fi
+              git fetch -q origin e2e-shots && git rebase -q FETCH_HEAD || break
+            done
+            [ -n "$sent" ] || echo "::warning::Не отправлено в e2e-shots: $(echo "$out" | tr '\n' ' ' | cut -c1-300)"
+          else
+            echo "::notice::Нечего отправлять в e2e-shots"
+          fi

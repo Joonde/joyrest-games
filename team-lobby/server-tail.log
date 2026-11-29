@@ -1,0 +1,12 @@
+(node:3234) [FSTDEP023] FastifyDeprecation: disableRequestLogging option is deprecated. Use the logController option with disableRequestLogging or isLogDisabled override instead. The disableRequestLogging top-level option will be removed in `fastify@6`.
+(Use `node --trace-warnings ...` to show where the warning was created)
+{"level":30,"time":1795958545523,"pid":3234,"hostname":"runnervm0j63q","msg":"Server listening at http://127.0.0.1:8080"}
+{"level":30,"time":1795958545523,"pid":3234,"hostname":"runnervm0j63q","msg":"Server listening at http://10.1.0.229:8080"}
+{"level":30,"time":1795958545523,"pid":3234,"hostname":"runnervm0j63q","msg":"Server listening at http://172.18.0.1:8080"}
+{"level":40,"time":1795958545524,"pid":3234,"hostname":"runnervm0j63q","roomLoopLagMs":117,"rooms":0,"msg":"rooms loop lag"}
+{"level":30,"time":1795958567351,"pid":3234,"hostname":"runnervm0j63q","reqId":"req-2","auth":"login","result":"ok","status":200,"msg":"auth"}
+{"level":30,"time":1795958567467,"pid":3234,"hostname":"runnervm0j63q","reqId":"req-4","auth":"login","result":"auth/invalid-credential","status":401,"msg":"auth"}
+{"level":30,"time":1795958567588,"pid":3234,"hostname":"runnervm0j63q","reqId":"req-5","auth":"create","result":"ok","status":200,"msg":"auth"}
+{"level":30,"time":1795958567683,"pid":3234,"hostname":"runnervm0j63q","reqId":"req-6","auth":"login","result":"ok","status":200,"msg":"auth"}
+{"level":30,"time":1795958567989,"pid":3234,"hostname":"runnervm0j63q","reqId":"req-8","auth":"password","result":"ok","status":200,"msg":"auth"}
+{"level":30,"time":1795958568098,"pid":3234,"hostname":"runnervm0j63q","reqId":"req-9","auth":"login","result":"ok","status":200,"msg":"auth"}

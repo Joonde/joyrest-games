@@ -1,0 +1,17 @@
+{
+  "base": "http://localhost:8080",
+  "phones": 50,
+  "at": "2026-11-29T13:23:28.887Z",
+  "ok": false,
+  "problems": [
+    "«Сами»: сценарий прервался — locator.waitFor: Timeout 20000ms exceeded.\nCall log:\n  - waiting for locator('.lobby-joined__count') to be visible\n",
+    "«Случайно»: сценарий прервался — locator.waitFor: Timeout 20000ms exceeded.\nCall log:\n  - waiting for locator('.lobby-joined__count') to be visible\n"
+  ],
+  "report": [
+    "\n— «Сами»: 6 команд, до 9 человек —",
+    "❌ «Сами»: сценарий прервался — locator.waitFor: Timeout 20000ms exceeded.\nCall log:\n  - waiting for locator('.lobby-joined__count') to be visible\n",
+    "\n— «Случайно»: 6 команд, до 10 человек —",
+    "❌ «Случайно»: сценарий прервался — locator.waitFor: Timeout 20000ms exceeded.\nCall log:\n  - waiting for locator('.lobby-joined__count') to be visible\n",
+    "\nИтог: ❌ проблем: 2"
+  ]
+}

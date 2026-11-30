@@ -108,3 +108,54 @@ jobs:
           else
             echo "::notice::Нечего отправлять в e2e-shots"
           fi
+
+  shared-test:
+    name: Матрица механик на общем test
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[lobby-test]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: team-lobby-shared-test
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Демо-игры и браузер
+        run: |
+          mkdir -p /tmp/e2e
+          cp scripts/e2e/team-lobby.mjs /tmp/e2e/
+          npx tsx -e 'import { DEMO_QUIZ } from "./src/mechanics/quiz/demo"; console.log(JSON.stringify(DEMO_QUIZ));' >/tmp/e2e/demo.json
+          npx esbuild scripts/e2e/lobby-matrix.ts --bundle --platform=node --format=cjs --jsx=automatic \
+            --loader:.css=empty --loader:.svg=text --define:import.meta.env={} --outfile=/tmp/e2e/matrix.cjs
+          node /tmp/e2e/matrix.cjs >/tmp/e2e/matrix.json
+          cd /tmp/e2e && npm init -y >/dev/null && npm i --no-audit --no-fund playwright@1.48.2
+          npx playwright install --with-deps chromium || npx playwright install chromium
+      - name: Ждём именно эту версию на test
+        run: |
+          for i in $(seq 1 45); do
+            version=$(curl -fsS https://test.games.joy-rest.ru/health | sed -n 's/.*"version":"\([0-9a-f]*\)".*/\1/p' || true)
+            [ "$version" = "$GITHUB_SHA" ] && exit 0
+            sleep 15
+          done
+          echo "::error::Ожидали $GITHUB_SHA на test, получена версия $version"
+          exit 1
+      - name: Вход гостя и пульт каждой механики
+        working-directory: /tmp/e2e
+        run: node team-lobby.mjs
+        env:
+          E2E_BASE: https://test.games.joy-rest.ru
+          E2E_SHOTS: /tmp/e2e/shots
+          E2E_HOST_EMAIL: load@joy-rest.ru
+          E2E_HOST_PASSWORD: ${{ secrets.LOAD_HOST_PASSWORD }}
+          LOBBY_CHECK: matrix
+          LOBBY_DEMO: /tmp/e2e/demo.json
+          LOBBY_MATRIX: /tmp/e2e/matrix.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: team-lobby-shared-report
+          path: /tmp/e2e/shots/

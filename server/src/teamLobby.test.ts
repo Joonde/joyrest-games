@@ -172,6 +172,28 @@ describe.skipIf(!url)("командное лобби на PostgreSQL", () => {
     expect((await team(member!.cookie)).json()).toEqual({ count: 0, total: 1, options: [] });
   });
 
+  it("нечестная заявка лото не занимает слот, честная заявка участника — одна на команду", async () => {
+    await newSession("lotto1", { mode: "self", teamCount: 2, maxMembers: 4 });
+    const [captain, member] = await guests("lotto1", 2);
+    await call("POST", "/api/sessions/lotto1/teams", captain!.cookie, { id: "fox", name: "Лисы" });
+    await call("POST", `/api/sessions/lotto1/participants/${member!.uid}/join`, member!.cookie, { name: "Игрок", teamId: "fox" });
+    const songs = Array.from({ length: 9 }, (_, i) => ({ id: `s${i + 1}`, title: `Песня ${i + 1}` }));
+    await sql`update sessions set mechanic = 'lotto', game_snapshot = ${sql.json({ content: { songs, size: 3, rule: "full" } })} where id = 'lotto1'`;
+    const submit = (cookie: string, marks: unknown[], step: number) =>
+      call("POST", "/api/sessions/lotto1/answers", cookie, { pid: "fox", step, value: { marks } });
+    const open = (step: number) => call("POST", "/api/sessions/lotto1/apply", host, {
+      state: { phase: "playing", stage: "question", startedAt: "server", step, result: { changeable: true } },
+    });
+    await open(0);
+    expect((await submit(member!.cookie, ["s1"], 0)).json()).toEqual({ result: "rejected" });
+    expect((await call("GET", "/api/sessions/lotto1/answers/0", host)).json()).toEqual([]);
+    await open(8);
+    expect((await submit(member!.cookie, ["не из карточки"], 8)).json()).toEqual({ result: "rejected" });
+    expect((await submit(member!.cookie, songs.map((song) => song.id), 8)).json()).toEqual({ result: "sent" });
+    expect((await submit(captain!.cookie, songs.map((song) => song.id), 8)).json()).toEqual({ result: "rejected" });
+    expect((await call("GET", "/api/sessions/lotto1/answers/8", host)).json()).toMatchObject([{ pid: "fox", uid: member!.uid }]);
+  });
+
   it("настройки при запуске: только режим команд, 1–20 команд, 2–10 мест, не больше 100 мест; «Случайные капитаны» — позже", async () => {
     expect((await newSession("bad1", { mode: "self", teamCount: 20, maxMembers: 10 })).statusCode).toBe(400);
     expect((await newSession("bad2", { mode: "randomCaptains" })).statusCode).toBe(400);

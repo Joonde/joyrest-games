@@ -28,6 +28,9 @@ import { randomBytes } from "node:crypto";
 import { isOnline } from "../../src/core/presence";
 import { actorOf, apiGuard, deviceCookie, identityOf, tokenHash, type Identity } from "./auth";
 import { canHardwareBuzz, canTeamMemberBuzz, type HardwareSource } from "../../src/core/hardware";
+import { snapshotContent } from "../../src/core/games";
+import { parseLotto } from "../../src/mechanics/lotto/content";
+import { validMemberClaim } from "../../src/mechanics/lotto/logic";
 import { aggregateSuggestions, suggestionRule, suggestionValue } from "../../src/core/teamSuggestions";
 import { survivalEventFor, survivalSessionFor } from "./survivalPrivacy";
 import { PARTICIPANT_COLUMNS, participantOf, type ParticipantRow } from "./participantRows";
@@ -1859,10 +1862,14 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
         const author = participants.find((p) => p.id === who.uid && p.kind === "player" && p.team_id === pid);
         if (managedTeam && !author) return undefined;
         const buzz = isRecord(body.value) && body.value.buzz === true && Object.keys(body.value).length === 1;
-        if (race ? !buzz : recipient.captain_uid !== who.uid) return undefined;
+        const teamLotto = managedTeam && fresh.mechanic === "lotto";
+        if (race && !buzz) return undefined;
+        if (!race && recipient.captain_uid !== who.uid) {
+          if (!teamLotto || !validMemberClaim(parseLotto(snapshotContent(fresh.game_snapshot)), pid, state, fresh.screen_mode, now(), body.value)) return undefined;
+        }
         const buzzAuthor = race && author ? `Нажал(а) ${author.name}` : null;
         // Шаг, где ответ можно менять (ночь «Мафии»: семья договаривается) — ведущий отметил `result.changeable`.
-        if (!race && answersChangeable(fresh.state)) {
+        if (!race && !teamLotto && answersChangeable(fresh.state)) {
           const [r] = await tx<AnswerRow[]>`
             insert into answers (session_id, step, pid, uid, value, submitted_at, buzz_author)
             values (${session.id}, ${step as number}, ${pid}, ${who.uid}, ${value}, ${new Date(time)}, ${buzzAuthor})

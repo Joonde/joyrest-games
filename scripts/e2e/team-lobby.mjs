@@ -25,6 +25,9 @@ const PARALLEL = Number(process.env.LOBBY_PARALLEL ?? 10);
 const SHOTS = process.env.E2E_SHOTS ?? "team-lobby-shots";
 const DEMO = JSON.parse(readFileSync(process.env.LOBBY_DEMO ?? "demo.json", "utf8"));
 const WAIT = 20_000;
+const CHECK = process.env.LOBBY_CHECK ?? "full";
+const MATRIX = process.env.LOBBY_MATRIX ? JSON.parse(readFileSync(process.env.LOBBY_MATRIX, "utf8")) : [];
+const createdSessions = new Set();
 
 mkdirSync(SHOTS, { recursive: true });
 const report = [];
@@ -178,19 +181,21 @@ async function phones(prefix, count, code, offset = 0) {
 
 // ---------------------------------------------------------------- ведущий
 
-async function createSession(host, title, formation, playMode = "teams") {
+async function createSession(host, title, formation, playMode = "teams", mechanic = "quiz", content = DEMO.content, program) {
   const id = `e2elobby${randomUUID().replace(/-/g, "").slice(0, 12)}`;
   const made = await api("POST", "/api/sessions", host.cookie, {
     id,
     gameTitle: title,
-    mechanic: "quiz",
-    gameSnapshot: { title: DEMO.title, mechanic: "quiz", themeId: "joyrest", content: DEMO.content },
+    mechanic,
+    gameSnapshot: { title, mechanic, themeId: "joyrest", content },
     themeId: "joyrest",
     playMode,
     screenMode: "laptop",
     teamFormation: formation,
+    ...(program ? { program } : {}),
   });
   if (made.status !== 200) throw new Error(`сессия не создана: ${made.status} ${JSON.stringify(made.data)}`);
+  createdSessions.add(id);
   return { id, code: made.data.code };
 }
 
@@ -439,31 +444,170 @@ async function compatibilityScenario(host) {
   ok("одиночный гость входит по имени");
 }
 
+async function interactionScenario(host) {
+  say("\n— Гонка и подсказка капитану —");
+  const content = {
+    ...DEMO.content,
+    questions: [
+      { id: "race", kind: "buzz", text: "Гонка команд", answers: ["Да"], timeLimit: 60, points: 100 },
+      { id: "tip", kind: "open", text: "Назовите столицу России", answers: ["Москва"], timeLimit: 60, points: 100 },
+    ],
+  };
+  const s = await createSession(host, "Проверка командных действий", { mode: "self", teamCount: 2, maxMembers: 3 }, "teams", "quiz", content);
+  const { pult } = await openHall(host, s, "действия");
+  const [captain, member] = await phones("Команда", 2, s.code);
+  await captain.createTeam("Лисы");
+  await captain.waitState(/капитан/, "капитан");
+  await member.joinTeam("Лисы");
+  await member.waitState(/Вы в команде/, "в команде");
+  await pult.getByRole("button", { name: "Начать игру", exact: true }).last().click({ timeout: WAIT });
+  const open = async (step, result) => {
+    const response = await api("POST", `/api/sessions/${s.id}/apply`, host.cookie, {
+      state: { phase: "playing", stage: "question", startedAt: "server", step, timeLimit: 60, answered: 0, result },
+    });
+    if (response.status !== 200) throw new Error(`Не открылся вопрос ${step}: ${response.status}`);
+  };
+  await open(0, { buzz: { order: [], out: [] } });
+  await member.page.getByRole("button", { name: "Жми!", exact: true }).click({ timeout: WAIT });
+  await pult.getByText(/Нажал\(а\) Команда02/).first().waitFor({ timeout: WAIT });
+  await captain.page.getByText(/Нажал\(а\) Команда02/).waitFor({ timeout: WAIT });
+  const race = await api("GET", `/api/sessions/${s.id}/answers/0`, host.cookie);
+  check(race.data.length === 1 && race.data[0].uid === member.uid, "гонку нажал участник, в ответах ровно одна запись команды");
+  await open(1, {});
+  const suggestion = member.page.locator("form").filter({ has: member.page.getByRole("heading", { name: "Подсказка капитану" }) });
+  await suggestion.getByLabel("Ответ").fill("Москва");
+  await suggestion.getByRole("button", { name: "Предложить капитану" }).click();
+  await suggestion.getByRole("button", { name: "Подсказка отправлена" }).waitFor({ timeout: WAIT });
+  await pult.getByText("Предложили: 1 из 1").waitFor({ timeout: WAIT });
+  const before = await api("GET", `/api/sessions/${s.id}/answers/1`, host.cookie);
+  check(Array.isArray(before.data) && before.data.length === 0, "подсказка не стала окончательным ответом");
+  await captain.page.getByRole("button", { name: "Москва · 1" }).click({ timeout: WAIT });
+  const answer = captain.page.getByRole("textbox", { name: "Ваш ответ" });
+  await until(async () => (await answer.inputValue({ timeout: 1000 })) === "Москва", WAIT, "текст подставлен капитану");
+  ok("капитан выбрал анонимную подсказку, текст подставился в его поле");
+  await shot(captain.page, "командная-подсказка");
+}
+
+async function lottoScenario(host) {
+  const songs = Array.from({ length: 9 }, (_, index) => ({ id: `s${index + 1}`, title: `Песня ${index + 1}` }));
+  const s = await createSession(host, "Командное лото", { mode: "self", teamCount: 2, maxMembers: 3 },
+    "teams", "lotto", { songs, size: 3, rule: "full", hint: false, drum: "off" });
+  const { pult } = await openHall(host, s, "лото");
+  const [captain, member] = await phones("Лото", 2, s.code);
+  await captain.createTeam("Лисы");
+  await captain.waitState(/капитан/, "капитан лото");
+  await member.joinTeam("Лисы");
+  await member.waitState(/Вы в команде/, "участник команды");
+  await pult.getByRole("button", { name: "Начать игру", exact: true }).last().click({ timeout: WAIT });
+  const open = await api("POST", `/api/sessions/${s.id}/apply`, host.cookie, {
+    state: { phase: "playing", stage: "question", startedAt: "server", step: 8, result: { call: 1 } },
+  });
+  if (open.status !== 200) throw new Error(`Последний шанс: ${open.status}`);
+  const ticket = member.page.getByRole("group", { name: "Ваша карточка" });
+  const cells = ticket.getByRole("button");
+  await cells.nth(8).waitFor({ timeout: WAIT });
+  for (let i = 0; i < 9; i++) await cells.nth(i).click();
+  await member.page.getByRole("button", { name: "Лото!", exact: true }).click({ timeout: WAIT });
+  await until(async () => {
+    const result = await api("GET", `/api/sessions/${s.id}/answers/8`, host.cookie);
+    return Array.isArray(result.data) && result.data.length === 1 && result.data[0].uid === member.uid;
+  }, WAIT, "одна честная заявка участника лото");
+  ok("лото: участник отправил честную заявку, слот команды один");
+}
+
+async function finishCreated(host, id) {
+  const response = await api("POST", `/api/sessions/${id}/phase`, host.cookie, { phase: "finished" });
+  if (response.status !== 200) throw new Error(`Не закрылась тестовая сессия ${id}: ${response.status}`);
+  createdSessions.delete(id);
+}
+
+async function matrixScenario(host) {
+  if (!MATRIX.length) throw new Error("Не получен список механик");
+  say("\n— Лобби игр на общей тестовой версии —");
+  for (const game of MATRIX) {
+    const modes = game.supports.teams ? ["self", "randomTeams"] : ["solo"];
+    for (const mode of modes) {
+      let s;
+      try {
+        const playMode = mode === "solo" ? "solo" : "teams";
+        const formation = mode === "solo" ? null : { mode, teamCount: 1, maxMembers: 4 };
+        const program = game.id === "evening" ? { title: "Проверка программы", blocks: ["Первый блок", "Второй блок"].map((title) => ({
+          title, mechanic: "quiz", snapshot: { title, mechanic: "quiz", themeId: "joyrest", content: DEMO.content },
+        })) } : undefined;
+        s = await createSession(host, `Проверка лобби · ${game.title}`, formation, playMode, game.id, game.content, program);
+        const pult = await newPage(`пульт ${game.id}`, PHONE, host.token);
+        await pult.goto(`${BASE}/host/${s.code}`);
+        await pult.getByRole("button", { name: /Начать игру|Начать вечер/ }).last().waitFor({ timeout: WAIT });
+        const guest = await newPage(`гость ${game.id}`);
+        await guest.goto(`${BASE}/play/${s.code}`);
+        await guest.locator('input[autocomplete="given-name"]').fill("Проверочный гость");
+        await guest.getByRole("button", { name: "Играть", exact: true }).click();
+        if (formation) {
+          await guest.locator(".lob-phone__state").waitFor({ timeout: WAIT });
+          if (mode === "self") {
+            const phone = new Phone("Проверочный гость", guest);
+            await phone.createTeam("Команда проверки");
+            await phone.waitState(/капитан/, "гость создал команду");
+          } else {
+            await pult.getByRole("button", { name: /^Разделить 1 гостя/ }).click({ timeout: WAIT });
+            await guest.getByText("Вы капитан своей команды").waitFor({ timeout: WAIT });
+          }
+          const actual = await hostLobby(host, s);
+          if (actual.formation.mode !== mode || actual.teams.length !== 1 || actual.teams[0].memberCount !== 1) throw new Error("неверный состав лобби");
+        } else {
+          await until(async () => {
+            const reply = await api("GET", `/api/sessions/${s.id}/participants`, host.cookie);
+            return Array.isArray(reply.data) && reply.data.some((p) => p.kind === "player");
+          }, WAIT, "одиночный гость вошёл");
+          if (await guest.locator(".lob-phone").count()) throw new Error("одиночный режим открыл командное лобби");
+        }
+        await pult.getByRole("button", { name: /Начать игру|Начать вечер/ }).last().click({ timeout: WAIT });
+        await until(async () => {
+          const reply = await api("GET", `/api/sessions/${s.id}`, host.cookie);
+          return reply.data?.state?.phase === "playing";
+        }, WAIT, "игра началась с пульта");
+        ok(`${game.id} · ${mode}: вход гостя, пульт и старт`);
+      } catch (error) {
+        bad(`${game.id} · ${mode}: ${String(error.message ?? error).slice(0, 240)}`);
+      } finally {
+        if (s) await finishCreated(host, s.id);
+        await Promise.all(contexts.splice(0).map((context) => context.close().catch(() => undefined)));
+      }
+    }
+  }
+}
+
 // ---------------------------------------------------------------- запуск
 
 browser = await chromium.launch();
 let fatal = null;
 try {
-  if (!Number.isInteger(PHONES) || PHONES < 26 || PHONES > 50) throw new Error("Для обоих сценариев нужно от 26 до 50 телефонов.");
-  if (!ADMIN_EMAIL || !ADMIN_PASSWORD) throw new Error("нет E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD");
-  const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD);
-  if (!admin) throw new Error("владелец не вошёл");
-  let host = await login(HOST_EMAIL, HOST_PASSWORD);
-  if (!host) {
-    const made = await api("POST", "/api/users", admin.cookie, { email: HOST_EMAIL, name: "Ведущий Лобби" });
-    if (made.status !== 200) throw new Error(`ведущий не заведён: ${made.status}`);
-    const temp = await login(HOST_EMAIL, made.data.temporaryPassword);
-    if (!temp) throw new Error("ведущий не вошёл с временным паролем");
-    const changed = await api("POST", "/api/auth/password", temp.cookie, { currentPassword: made.data.temporaryPassword, newPassword: HOST_PASSWORD });
-    if (changed.status !== 200) throw new Error(`смена пароля ведущего: ${changed.status}`);
+  if (CHECK === "full" && (!Number.isInteger(PHONES) || PHONES < 26 || PHONES > 50)) throw new Error("Для обоих сценариев нужно от 26 до 50 телефонов.");
+  let host;
+  if (process.env.E2E_HOST_EMAIL) {
+    host = await login(process.env.E2E_HOST_EMAIL, process.env.E2E_HOST_PASSWORD ?? "");
+  } else {
+    if (!ADMIN_EMAIL || !ADMIN_PASSWORD) throw new Error("нет E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD");
+    const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD);
+    if (!admin) throw new Error("владелец не вошёл");
     host = await login(HOST_EMAIL, HOST_PASSWORD);
+    if (!host) {
+      const made = await api("POST", "/api/users", admin.cookie, { email: HOST_EMAIL, name: "Ведущий Лобби" });
+      if (made.status !== 200) throw new Error(`ведущий не заведён: ${made.status}`);
+      const temp = await login(HOST_EMAIL, made.data.temporaryPassword);
+      if (!temp) throw new Error("ведущий не вошёл с временным паролем");
+      const changed = await api("POST", "/api/auth/password", temp.cookie, { currentPassword: made.data.temporaryPassword, newPassword: HOST_PASSWORD });
+      if (changed.status !== 200) throw new Error(`смена пароля ведущего: ${changed.status}`);
+      host = await login(HOST_EMAIL, HOST_PASSWORD);
+    }
   }
   if (!host) throw new Error("ведущий не вошёл");
-  for (const [name, run] of [
-    ["«Сами»", selfScenario],
-    ["«Случайно»", randomScenario],
-    ["Совместимость", compatibilityScenario],
-  ]) {
+  const scenarios = CHECK === "matrix"
+    ? [["Командные действия", interactionScenario], ["Лото", lottoScenario], ["Матрица механик", matrixScenario]]
+    : CHECK === "interactions"
+      ? [["Командные действия", interactionScenario], ["Лото", lottoScenario]]
+      : [["«Сами»", selfScenario], ["«Случайно»", randomScenario], ["Совместимость", compatibilityScenario], ["Командные действия", interactionScenario], ["Лото", lottoScenario]];
+  for (const [name, run] of scenarios) {
     try {
       await run(host);
     } catch (error) {
@@ -471,6 +615,9 @@ try {
     }
     // Освобождаем память сборщика между сценариями.
     await Promise.all(contexts.splice(0).map((c) => c.close().catch(() => undefined)));
+    for (const id of createdSessions) {
+      await finishCreated(host, id).catch((error) => bad(String(error.message ?? error)));
+    }
   }
 } catch (error) {
   fatal = String(error.message ?? error);

@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Рулетка судьбы — макет экрана зала</title>
+<style>
+  :root {
+    color-scheme: dark;
+    font: 16px/1.45 system-ui, sans-serif;
+    --paper: #fff2dc;
+    --muted: #b9aa99;
+    --gold: #f0cb87;
+    --line: #4c3829;
+    --serif: Georgia, "Times New Roman", serif;
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: #100d0c; color: var(--paper); }
+  button { font: inherit; cursor: pointer; }
+  button:focus-visible { outline: 3px solid #fff2cc; outline-offset: 4px; }
+  button:disabled { cursor: default; }
+  h1, h2, h3, p { margin: 0; }
+  .page { width: min(100% - 3rem, 90rem); margin: 0 auto; }
+  .masthead {
+    min-height: 4.25rem;
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .brand {
+    font: 700 1.45rem/1 var(--serif);
+    letter-spacing: .02em;
+    color: var(--gold);
+  }
+  .prototype { color: var(--muted); font-size: .875rem; }
+
+  .stage {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-template: auto 1fr / minmax(0, 1fr) minmax(14rem, 24%);
+    column-gap: clamp(1.25rem, 3.5vw, 3.25rem);
+    row-gap: 1.5rem;
+    align-items: center;
+    padding: clamp(1.5rem, 3vw, 3rem);
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    min-height: 40rem;
+    border: 1px solid #694d35;
+    border-radius: 1.75rem;
+    background:
+      radial-gradient(ellipse at 39% 55%, #6c321f66, transparent 54%),
+      radial-gradient(ellipse at 6% 2%, #4f2f27, transparent 39%),
+      radial-gradient(ellipse at 97% 90%, #382020, transparent 43%),
+      #1c1513;
+    box-shadow: 0 1.5rem 4rem #0006, inset 0 0 5rem #0004;
+    overflow: hidden;
+  }
+
+  .stage::before {
+    content: "";
+    position: absolute;
+    inset: .55rem;
+    z-index: -1;
+    border: 1px solid #e7b67a28;
+    border-radius: 1.25rem;
+    background: repeating-linear-gradient(120deg, transparent 0 26px, #eac19204 27px 28px);
+    pointer-events: none;
+  }
+
+  .stage-heading { grid-column: 1 / -1; align-self: start; display: flex; justify-content: space-between; align-items: end; gap: 1rem; }
+  .stage-heading h1 { font: 400 clamp(2.1rem, 4vw, 4.25rem)/1.05 var(--serif); letter-spacing: -.03em; }
+  .round { color: var(--muted); font-size: clamp(.875rem, 1.35vw, 1.0625rem); white-space: nowrap; }
+  .presentation { display: grid; place-items: center; align-self: stretch; min-width: 0; }
+
+  .wheel-frame {
+    width: min(100%, 34rem);
+    max-width: 100%;
+    min-width: 0;
+    margin: 1rem auto;
+    position: relative;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    padding: 3.2%;
+    background: linear-gradient(148deg, #f7db9d, #ad763d 22%, #49241b 45%, #d39b50 75%, #923e25);
+    box-shadow: 0 1.5rem 3rem #0009, 0 0 5rem #d579341f, inset 0 0 0 1px #f5c97b8c;
+    container-type: inline-size;
+  }
+  .wheel-frame::before {
+    content: "";
+    position: absolute;
+    inset: 1.4%;
+    border-radius: 50%;
+    border: 1px dashed #fff0be64;
+    pointer-events: none;
+  }
+  .wheel {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: 50%;
+    isolation: isolate;
+    box-shadow: 0 0 0 2px #2b1914, inset 0 0 0 2px #f8ca7f78;
+  }
+  .wheel::before {
+    position: absolute;
+    content: "";
+    inset: 0;
+    z-index: -1;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle, #fff5db22, transparent 73%),
+      radial-gradient(circle, transparent 42%, #0003 78%),
+      repeating-conic-gradient(from -22.5deg, #f3c78e9e 0deg .65deg, transparent .65deg 45deg),
+      conic-gradient(from -22.5deg, #8f2845 0 45deg, #4c3f84 45deg 90deg, #126478 90deg 135deg,
+      #80611e 135deg 180deg, #6a3a23 180deg 225deg, #386449 225deg 270deg,
+      #3e5388 270deg 315deg, #894027 315deg);
+  }
+  .wheel::after {
+    content: "";
+    position: absolute;
+    inset: 5%;
+    border: 1px solid #ffe2a660;
+    border-radius: 50%;
+    pointer-events: none;
+  }
+  .pointer {
+    position: absolute;
+    z-index: 2;
+    top: -3.75%;
+    left: 50%;
+    width: 9%;
+    height: 12%;
+    transform: translateX(-50%);
+    background: linear-gradient(100deg, #b87339, #ffe6af 45%, #d59552 85%);
+    clip-path: polygon(14% 0, 86% 0, 100% 26%, 50% 100%, 0 26%);
+  }
+  .hub {
+    position: absolute;
+    z-index: 1;
+    inset: 40%;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    border: 2px solid #cfa15f;
+    background: radial-gradient(circle at 35% 30%, #3f251b, #160f0d 74%);
+    box-shadow: 0 3px 12px #0009, inset 0 0 0 4px #583c2c;
+    color: var(--gold);
+    font: 400 5.5cqw/1 var(--serif);
+    letter-spacing: -.08em;
+  }
+  .sector {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 0;
+    height: 0;
+    transform: rotate(var(--angle)) translateY(-35cqw);
+  }
+  .sector span {
+    display: grid;
+    justify-items: center;
+    gap: .4cqw;
+    width: max-content;
+    transform: translate(-50%, -50%) rotate(calc(0deg - var(--angle)));
+    font-size: clamp(.65rem, 3.2cqw, 1.15rem);
+    line-height: 1.15;
+    font-weight: 680;
+    color: #fff6e1;
+    text-shadow: 0 1px 3px #100907bd;
+    white-space: nowrap;
+  }
+  .sector i { font: 400 6cqw/1 var(--serif); }
+  .sector em { font-style: normal; }
+
+  .queue {
+    align-self: center;
+    background: #18110ed9;
+    border: 1px solid var(--line);
+    border-radius: 1.2rem;
+    padding: clamp(.875rem, 1.7vw, 1.5rem);
+  }
+  .queue-title { font-size: .875rem; font-weight: 650; color: var(--muted); margin: 0 .2rem .75rem; }
+  .queue ol { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+  .team {
+    display: grid;
+    grid-template-columns: .75rem minmax(0, 1fr);
+    align-items: center;
+    gap: .65rem;
+    border: 1px solid transparent;
+    border-radius: .75rem;
+    padding: .7rem;
+    background: #fff2d908;
+  }
+  .team[aria-current] { border-color: #a77949; background: #68432961; }
+  .team-dot { width: .625rem; height: .625rem; border-radius: 50%; background: var(--team); }
+  .team-name { font-size: clamp(.875rem, 1.4vw, 1.15rem); font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
+  .team[aria-current] .team-name { color: #fff4da; font-weight: 750; }
+  .team-status { grid-column: 2; color: var(--gold); font-size: .875rem; margin-top: -.42rem; }
+
+  .cue {
+    grid-column: 1 / -1;
+    display: grid;
+    justify-items: center;
+    text-align: center;
+    gap: .35rem;
+    padding: .35rem 0 .1rem;
+  }
+  .cue-label { color: var(--gold); font-weight: 670; font-size: clamp(.9rem, 1.5vw, 1.1rem); }
+  .cue h2 { font: 400 clamp(1.8rem, 4vw, 3.65rem)/1.05 var(--serif); }
+  .cue p:last-child { color: var(--muted); font-size: clamp(.9rem, 1.5vw, 1.125rem); }
+
+  .task {
+    position: relative;
+    width: 100%;
+    max-width: 52rem;
+    min-height: clamp(19rem, 34vw, 28rem);
+    display: grid;
+    align-content: center;
+    justify-items: start;
+    gap: clamp(.9rem, 2.1vw, 1.65rem);
+    padding: clamp(1.25rem, 4.4vw, 3.95rem);
+    border: 1px solid #ab7d4d;
+    border-radius: 1.4rem;
+    overflow: hidden;
+    isolation: isolate;
+    background:
+      radial-gradient(ellipse at 100% 0%, #75354e9c, transparent 68%),
+      linear-gradient(128deg, #30221b, #1f1516);
+    box-shadow: 0 1.25rem 3rem #13090761;
+  }
+  .task::before {
+    content: "✦";
+    position: absolute;
+    top: -.38em;
+    right: -.1em;
+    z-index: -1;
+    color: #ffcb8122;
+    font: 400 clamp(10rem, 26vw, 26rem)/1 var(--serif);
+    pointer-events: none;
+  }
+  .task-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+  .tag {
+    border: 1px solid #c1876b6e;
+    border-radius: 99px;
+    padding: .34rem .72rem;
+    color: #ffe3b7;
+    background: #2b1b16;
+    font-size: .875rem;
+    font-weight: 670;
+  }
+  .tag--rarity { background: #5b2942; color: #ffe5ef; border-color: #a56684; }
+  .task h2 { max-width: 16ch; font: 400 clamp(2.55rem, 5.7vw, 5.15rem)/.98 var(--serif); letter-spacing: -.028em; text-wrap: balance; }
+  .task-desc { max-width: 35ch; color: #f6dfc9; font-size: clamp(1.1rem, 2.2vw, 1.8rem); line-height: 1.3; }
+  .timer { width: min(100%, 23rem); }
+  .timer-head { display: flex; justify-content: space-between; align-items: end; gap: 1rem; margin-bottom: .52rem; }
+  .timer-label { color: #debd9d; font-size: .95rem; }
+  .timer-value { color: #ffdb9a; font-weight: 700; font-size: clamp(1.5rem, 2.4vw, 2.25rem); font-variant-numeric: tabular-nums; line-height: 1; }
+  .timer progress {
+    --progress-fill: linear-gradient(90deg, #bd694a, #f3c27c);
+    display: block;
+    width: 100%;
+    height: .46rem;
+    border: 0;
+    border-radius: 999px;
+    background: #20130f;
+    overflow: hidden;
+  }
+  .timer progress::-webkit-progress-bar { background: #20130f; }
+  .timer progress::-webkit-progress-value { background: var(--progress-fill); border-radius: 999px; }
+  .timer progress::-moz-progress-bar { background: var(--progress-fill); border-radius: 999px; }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: .8rem;
+    margin: 1.15rem 0 1.75rem;
+  }
+  .phase-buttons, .demo-actions { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+  .control {
+    min-height: 2.75rem;
+    padding: .55rem .95rem;
+    border: 1px solid #5f483a;
+    border-radius: .65rem;
+    background: #241a16;
+    color: var(--paper);
+    font-size: .925rem;
+    font-weight: 620;
+  }
+  .control:hover { background: #36271d; }
+  .control[aria-pressed="true"] { border-color: #c38d51; color: #ffdfa4; background: #3c281c; }
+  .control--primary { border-color: #f0cb86; background: #e9bd74; color: #281a13; }
+  .control--primary:hover { background: #f7d396; }
+  .control--primary:disabled { opacity: .55; }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  @media (min-width: 761px) {
+    .stage { grid-template-rows: auto minmax(0, 1fr) auto; }
+    .presentation { container-type: size; }
+    .wheel-frame { width: min(100%, 33vw, 34rem, calc(100cqh - 2.25rem)); }
+  }
+  @media (max-width: 760px) {
+    .page { width: min(100% - 1.25rem, 34rem); display: flex; flex-direction: column; }
+    .masthead { min-height: 3.5rem; }
+    .stage { order: 1; margin-bottom: 1.3rem; grid-template: auto auto auto auto / minmax(0, 1fr); gap: 1rem; min-height: 0; border-radius: 1.15rem; padding: 1.1rem; aspect-ratio: auto; }
+    .stage::before { border-radius: .95rem; inset: .3rem; }
+    .stage-heading { align-items: start; flex-direction: column; gap: .28rem; }
+    .stage-heading h1 { font-size: clamp(1.85rem, 7.6vw, 3rem); }
+    .cue { grid-row: 2; padding: .1rem 0 0; }
+    .presentation { grid-row: 3; }
+    .wheel-frame { width: min(100%, 22rem); margin: .7rem 0 .2rem; }
+    .queue { grid-row: 4; padding: .72rem; }
+    .queue ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .team { gap: .4rem; padding: .55rem .4rem; }
+    .team-name { font-size: .84rem; }
+    .team-status { font-size: .8rem; margin-top: -.25rem; }
+    .task { min-height: 0; border-radius: 1rem; }
+    .task h2 { font-size: clamp(2.4rem, 12vw, 4.2rem); }
+    .controls { margin: .2rem 0 .8rem; }
+  }
+  @media (max-width: 370px) {
+    .control { padding-inline: .65rem; }
+  }
+</style>
+</head>
+<body>
+  <main class="page">
+    <header class="masthead">
+      <span class="brand">JoyRest</span>
+      <p class="prototype">Макет экрана зала</p>
+    </header>
+
+    <section class="stage" aria-labelledby="game-title">
+      <header class="stage-heading">
+        <h1 id="game-title">Рулетка судьбы</h1>
+        <p class="round">Круг 1 из 3</p>
+      </header>
+
+      <div class="presentation">
+        <div id="wheel-frame" class="wheel-frame" aria-hidden="true">
+          <div class="pointer"></div>
+          <div id="wheel" class="wheel">
+            <div class="sector" style="--angle: 0deg"><span><i>♫</i><em>Музыка</em></span></div>
+            <div class="sector" style="--angle: 45deg"><span><i>✧</i><em>Танцы</em></span></div>
+            <div class="sector" style="--angle: 90deg"><span><i>▷</i><em>Кино</em></span></div>
+            <div class="sector" style="--angle: 135deg"><span><i>♩</i><em>Караоке</em></span></div>
+            <div class="sector" style="--angle: 180deg"><span><i>?</i><em>Вопросы</em></span></div>
+            <div class="sector" style="--angle: 225deg"><span><i>◇</i><em>Картинки</em></span></div>
+            <div class="sector" style="--angle: 270deg"><span><i>ϟ</i><em>Скорость</em></span></div>
+            <div class="sector" style="--angle: 315deg"><span><i>◈</i><em>Батл</em></span></div>
+          </div>
+          <div class="hub">JR</div>
+        </div>
+
+        <article id="task" class="task" aria-labelledby="task-title" hidden>
+          <div class="task-meta">
+            <span class="tag">♫ Музыка</span>
+            <span class="tag tag--rarity">Редкое</span>
+            <span class="tag">100 очков</span>
+          </div>
+          <h2 id="task-title">Угадай мелодию</h2>
+          <p class="task-desc">Прослушайте отрывок и назовите песню. Ответ отправляет капитан.</p>
+          <div class="timer">
+            <div class="timer-head">
+              <span id="timer-label" class="timer-label">Время на ответ</span>
+              <span id="timer-value" class="timer-value" aria-hidden="true">0:30</span>
+            </div>
+            <progress id="timer-progress" value="30" max="30" aria-labelledby="timer-label"></progress>
+          </div>
+        </article>
+      </div>
+
+      <aside class="queue" aria-labelledby="queue-title">
+        <h2 id="queue-title" class="queue-title">Очередь команд</h2>
+        <ol>
+          <li class="team" aria-current="step" style="--team: #ffab6f">
+            <span class="team-dot" aria-hidden="true"></span><span class="team-name">Искры</span>
+            <span id="team-status" class="team-status">Крутят сейчас</span>
+          </li>
+          <li class="team" style="--team: #89cfad">
+            <span class="team-dot" aria-hidden="true"></span><span class="team-name">Кометы</span>
+          </li>
+          <li class="team" style="--team: #a9adff">
+            <span class="team-dot" aria-hidden="true"></span><span class="team-name">Орбита</span>
+          </li>
+          <li class="team" style="--team: #f898b2">
+            <span class="team-dot" aria-hidden="true"></span><span class="team-name">Северное сияние</span>
+          </li>
+        </ol>
+      </aside>
+
+      <div class="cue">
+        <p id="cue-label" class="cue-label">Ход команды</p>
+        <h2>Искры</h2>
+        <p id="cue-detail">Капитан запускает колесо</p>
+      </div>
+    </section>
+
+    <section class="controls" aria-label="Управление макетом">
+      <div class="phase-buttons" role="group" aria-label="Состояние экрана">
+        <button class="control" type="button" data-phase="ready" aria-pressed="true">Чей ход</button>
+        <button class="control" type="button" data-phase="spinning" aria-pressed="false">Вращение</button>
+        <button class="control" type="button" data-phase="task" aria-pressed="false">Задание</button>
+      </div>
+      <div class="demo-actions">
+        <button id="action" class="control control--primary" type="button">Крутить</button>
+      </div>
+    </section>
+    <p id="announcement" class="sr-only" role="status"></p>
+  </main>
+
+<script>
+  const wheelFrame = document.querySelector('#wheel-frame');
+  const wheel = document.querySelector('#wheel');
+  const task = document.querySelector('#task');
+  const cueLabel = document.querySelector('#cue-label');
+  const cueDetail = document.querySelector('#cue-detail');
+  const teamStatus = document.querySelector('#team-status');
+  const action = document.querySelector('#action');
+  const announcement = document.querySelector('#announcement');
+  const timerLabel = document.querySelector('#timer-label');
+  const timerValue = document.querySelector('#timer-value');
+  const progress = document.querySelector('#timer-progress');
+  const phaseButtons = document.querySelectorAll('[data-phase]');
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const secondsPerTask = 30;
+
+  const phases = {
+    ready: {
+      cue: 'Ход команды',
+      detail: 'Капитан запускает колесо',
+      team: 'Крутят сейчас',
+      action: 'Крутить',
+      status: 'Ход команды «Искры». Колесо готово.'
+    },
+    spinning: {
+      cue: 'Колесо крутится',
+      detail: 'Определяем тему задания',
+      team: 'Крутят сейчас',
+      action: 'Колесо крутится',
+      status: 'Колесо крутится.'
+    },
+    task: {
+      cue: 'Задание команды',
+      detail: 'Ведущий даёт старт',
+      team: 'Выполняют задание',
+      action: 'Запустить таймер',
+      status: 'Команда «Искры». Музыка. Угадай мелодию. 100 очков.'
+    }
+  };
+
+  let phase = 'ready';
+  let spin = null;
+  let spinTimeout = null;
+  let clock = null;
+  let deadline = 0;
+
+  function showRemaining(seconds) {
+    timerValue.textContent = '0:' + String(seconds).padStart(2, '0');
+    progress.value = seconds;
+    progress.setAttribute('aria-valuetext', seconds + ' с');
+  }
+
+  function switchPhase(next) {
+    if (spin) spin.cancel();
+    spin = null;
+    window.clearTimeout(spinTimeout);
+    window.clearInterval(clock);
+    phase = next;
+
+    for (const button of phaseButtons) {
+      button.setAttribute('aria-pressed', String(button.dataset.phase === next));
+    }
+
+    const state = phases[next];
+    wheelFrame.hidden = next === 'task';
+    task.hidden = next !== 'task';
+    cueLabel.textContent = state.cue;
+    cueDetail.textContent = state.detail;
+    teamStatus.textContent = state.team;
+    action.textContent = state.action;
+    action.disabled = next === 'spinning';
+    announcement.textContent = state.status;
+    timerLabel.textContent = 'Время на ответ';
+    showRemaining(secondsPerTask);
+
+    if (next === 'spinning') {
+      const duration = reduceMotion.matches ? 450 : 2900;
+      if (!reduceMotion.matches) {
+        spin = wheel.animate(
+          [{ transform: 'rotate(0deg)' }, { transform: 'rotate(1087deg)' }],
+          { duration, easing: 'cubic-bezier(.14,.73,.12,1)', fill: 'forwards' }
+        );
+      }
+      spinTimeout = window.setTimeout(() => switchPhase('task'), duration);
+    }
+  }
+
+  function tick() {
+    const seconds = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+    showRemaining(seconds);
+    if (seconds > 0) return;
+    window.clearInterval(clock);
+    clock = null;
+    timerLabel.textContent = 'Время вышло';
+    cueDetail.textContent = 'Ведущий подводит итог';
+    action.textContent = 'Начать сначала';
+    action.disabled = false;
+    announcement.textContent = 'Время на ответ вышло.';
+  }
+
+  function startTimer() {
+    deadline = performance.now() + secondsPerTask * 1000;
+    timerLabel.textContent = 'Осталось';
+    cueDetail.textContent = 'Капитан отправляет ответ';
+    action.textContent = 'Таймер идёт';
+    action.disabled = true;
+    announcement.textContent = 'Таймер запущен. 30 секунд на ответ.';
+    clock = window.setInterval(tick, 150);
+  }
+
+  phaseButtons.forEach(button => {
+    button.addEventListener('click', () => switchPhase(button.dataset.phase));
+  });
+
+  action.addEventListener('click', () => {
+    if (phase === 'ready') switchPhase('spinning');
+    else if (phase === 'task' && progress.value === 0) switchPhase('ready');
+    else if (phase === 'task') startTimer();
+  });
+</script>
+</body>
+</html>

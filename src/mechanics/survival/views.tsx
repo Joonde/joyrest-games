@@ -373,7 +373,7 @@ function BetForm({ score, label, hint, min, onSend, sending, extra }: { score: n
   );
 }
 
-export function SurvivalPlayerView({ session, content, pid, role, myAnswer, sending, onAnswer }: PlayerViewProps<SurvivalContent, SurvivalAnswerValue>) {
+export function SurvivalPlayerView({ session, content, pid, role, myAnswer, sending, onAnswer, suggestedText }: PlayerViewProps<SurvivalContent, SurvivalAnswerValue>) {
   const r = parseSurvivalResult(session.state.result);
   const { stage } = session.state;
   const now = useServerNow(500, stage === "question");
@@ -386,6 +386,7 @@ export function SurvivalPlayerView({ session, content, pid, role, myAnswer, send
   const [text, setText] = useState("");
   // Новый раунд — пустое поле (иначе одно касание отправит прошлый ответ).
   useEffect(() => setText(""), [session.state.step]);
+  useEffect(() => { if (suggestedText) setText(suggestedText.text); }, [suggestedText]);
   const head = (
     <p className="eyebrow">
       Гонка · раунд {Math.min(roundNumber(r), content.rounds.length)}/{content.rounds.length}

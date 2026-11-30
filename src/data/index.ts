@@ -19,6 +19,7 @@ export {
   gamesRepo,
   hardwareRepo,
   teamLobbyRepo,
+  teamSuggestionsRepo,
   teamLobbyAvailable,
   mediaRepo,
   participantsRepo,

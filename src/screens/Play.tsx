@@ -1,3 +1,4 @@
+import { TeamSuggestionPanel } from "../components/live/TeamSuggestions";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { ClientLogo } from "../components/ClientLogo";
 import { EveningTable } from "../mechanics/evening/views";
@@ -566,6 +567,7 @@ function InGame({
   const [myPersonal, setMyPersonal, clearMyPersonal] = useMyAnswer(session, me.id, teams && phase === "playing" && openedPersonal.current !== null && personalNow === openedPersonal.current, true, recheckPersonal);
   const [personalSending, setPersonalSending] = useState(false);
   const [sending, setSending] = useState(false);
+  const [suggestedText, setSuggestedText] = useState<{ text: string; key: string }>();
   const [error, setError] = useState<string | null>(null);
   useWakeLock(phase !== "finished");
   // Ведущий добавил время или открыл новый шаг — прежнее «время вышло» больше не верно.
@@ -768,6 +770,7 @@ function InGame({
             myAnswer={myAnswer}
             sending={sending}
             onAnswer={(value) => void answer(value)}
+            suggestedText={suggestedText?.key === slotNow ? suggestedText : undefined}
             personal={teams ? { value: myPersonal, sending: personalSending, send: (value) => void sendPersonal(value) } : undefined}
           />
           {error && (
@@ -777,6 +780,9 @@ function InGame({
           )}
         </div>
       )}
+
+      {lobby && teams && <TeamSuggestionPanel session={session} teamId={pid} isCaptain={role === "captain"}
+        onText={(text) => setSuggestedText({ text, key: slotNow })} />}
 
       {phase === "finished" && <FinalCard session={session} pid={pid} />}
 

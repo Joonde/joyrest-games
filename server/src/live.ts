@@ -28,6 +28,7 @@ import { randomBytes } from "node:crypto";
 import { isOnline } from "../../src/core/presence";
 import { actorOf, apiGuard, deviceCookie, identityOf, tokenHash, type Identity } from "./auth";
 import { canHardwareBuzz, canTeamMemberBuzz, type HardwareSource } from "../../src/core/hardware";
+import { aggregateSuggestions, suggestionRule, suggestionValue } from "../../src/core/teamSuggestions";
 import { survivalEventFor, survivalSessionFor } from "./survivalPrivacy";
 import { PARTICIPANT_COLUMNS, participantOf, type ParticipantRow } from "./participantRows";
 import { createTeamLobby, NO_TEAM_LOBBY } from "./teamLobby";
@@ -1185,6 +1186,7 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
             breaks = ${tx.json(breaks as never)}, version = version + 1,
             updated_at = case when ${touch} then now() else updated_at end, hidden_at = null
           where id = ${row.id}`;
+        await tx`delete from team_suggestions where session_id = ${row.id}`;
         const steps = [...new Set(archived.map((x) => -(x.step + 100_000 * (parsed.index + 1)) - 1))];
         const fresh = await tx<SessionRow[]>`select ${tx(SESSION_COLUMNS)}, version::int as version from sessions where id = ${row.id}`;
         // Внутренний полный снимок: перед отправкой каждый поток персонализирует его отдельно.
@@ -1684,6 +1686,144 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       return { result: outcome.status };
     });
 
+    // Состав и шаг проверяются в одной транзакции. В потоке только сигнал перечитать данные,
+    // поэтому бывший капитан не получает новых подсказок даже со старым открытым соединением.
+    function suggestionContext(row: SessionRow, step: number, teamId: string) {
+      const state = normalizeState(row.state);
+      if (!lobby.formationOf(row) || !permissions.canSubmitAnswer(state, step, now())) return null;
+      const rule = suggestionRule({ mechanic: row.mechanic, gameSnapshot: row.game_snapshot, state }, teamId);
+      return rule ? { state, rule, since: new Date(state.startedAt ?? 0) } : null;
+    }
+
+    api.post<{ Params: { id: string }; Body: unknown }>("/api/sessions/:id/suggestions", { bodyLimit: SMALL_BODY }, async (request, reply) => {
+      const who = await requireIdentity(request, reply);
+      if (!who) return reply;
+      const { id } = request.params;
+      const body = isRecord(request.body) ? request.body : {};
+      const step = body.step;
+      if (!ID.test(id) || typeof step !== "number" || !Number.isInteger(step)) return fail(reply, 400, "invalid-argument");
+      const accepted = await sql.begin(async (tx) => {
+        await tx`select pg_advisory_xact_lock(hashtext(${`teams:${id}`}::text))`;
+        const [session] = await tx<SessionRow[]>`select ${tx(SESSION_COLUMNS)} from sessions where id = ${id} for share`;
+        if (!session || !lobby.formationOf(session)) return null;
+        const [member] = await tx<{ team_id: string; captain_uid: string }[]>`
+          select p.team_id, t.captain_uid from participants p
+          join participants t on t.session_id = p.session_id and t.id = p.team_id and t.kind = 'team'
+          where p.session_id = ${id} and p.id = ${who.uid} and p.kind = 'player'`;
+        if (!member || member.captain_uid === who.uid) return null;
+        const context = suggestionContext(session, step, member.team_id);
+        if (!context || (body.startedAt !== undefined && body.startedAt !== context.state.startedAt)) return null;
+        const value = suggestionValue(context.rule, body.value);
+        if (value === null) return null;
+        await tx`
+          insert into team_suggestions (session_id, step, team_id, player_id, value, submitted_at)
+          values (${id}, ${step}, ${member.team_id}, ${who.uid}, ${tx.json(value as never)}, ${new Date(now())})
+          on conflict (session_id, step, player_id) do update set
+            team_id = excluded.team_id, value = excluded.value, submitted_at = excluded.submitted_at`;
+        return member.team_id;
+      });
+      if (!accepted) return fail(reply, 403, "permission-denied");
+      hub.publish(`suggestions:${id}`, { step, teamId: accepted });
+      return { ok: true };
+    });
+
+    api.get<{ Params: { id: string; step: string } }>("/api/sessions/:id/suggestions/:step/me", async (request, reply) => {
+      const who = await requireIdentity(request, reply);
+      if (!who) return reply;
+      const { id, step: rawStep } = request.params;
+      const step = Number(rawStep);
+      if (!ID.test(id) || !Number.isInteger(step)) return fail(reply, 400, "invalid-argument");
+      const value = await sql.begin(async (tx) => {
+        await tx`select pg_advisory_xact_lock(hashtext(${`teams:${id}`}::text))`;
+        const [session] = await tx<SessionRow[]>`select ${tx(SESSION_COLUMNS)} from sessions where id = ${id} for share`;
+        if (!session) return null;
+        const [member] = await tx<{ team_id: string; captain_uid: string }[]>`
+          select p.team_id, t.captain_uid from participants p
+          join participants t on t.session_id = p.session_id and t.id = p.team_id and t.kind = 'team'
+          where p.session_id = ${id} and p.id = ${who.uid} and p.kind = 'player'`;
+        if (!member || member.captain_uid === who.uid) return null;
+        const context = suggestionContext(session, step, member.team_id);
+        if (!context) return null;
+        const [own] = await tx<{ value: unknown }[]>`
+          select value from team_suggestions where session_id = ${id} and step = ${step}
+            and player_id = ${who.uid} and team_id = ${member.team_id} and submitted_at >= ${context.since}`;
+        return own ? suggestionValue(context.rule, own.value) : null;
+      });
+      return { value };
+    });
+
+    async function readTeamSuggestions(id: string, teamId: string, step: number, uid: string) {
+      if (!ID.test(id) || !ID.test(teamId) || !Number.isInteger(step)) return null;
+      return sql.begin(async (tx) => {
+        await tx`select pg_advisory_xact_lock(hashtext(${`teams:${id}`}::text))`;
+        const [session] = await tx<SessionRow[]>`select ${tx(SESSION_COLUMNS)} from sessions where id = ${id} for share`;
+        if (!session) return null;
+        const context = suggestionContext(session, step, teamId);
+        if (!context) return null;
+        const [team] = await tx<{ captain_uid: string }[]>`
+          select captain_uid from participants where session_id = ${id} and id = ${teamId} and kind = 'team'`;
+        if (!team) return null;
+        const members = await tx<{ id: string; value: unknown }[]>`
+          select p.id, s.value from participants p
+          left join team_suggestions s on s.session_id = p.session_id and s.player_id = p.id
+            and s.step = ${step} and s.team_id = p.team_id and s.submitted_at >= ${context.since}
+          where p.session_id = ${id} and p.team_id = ${teamId} and p.kind = 'player' order by p.joined_at, p.id`;
+        if (uid !== session.host_id && (uid !== team.captain_uid || !members.some((member) => member.id === uid))) return null;
+        const eligible = members.filter((member) => member.id !== team.captain_uid);
+        return aggregateSuggestions(context.rule, eligible.filter((member) => member.value != null).map((member) => member.value), eligible.length);
+      });
+    }
+
+    api.get<{ Params: { id: string; teamId: string; step: string } }>("/api/sessions/:id/teams/:teamId/suggestions/:step", async (request, reply) => {
+      const who = await requireIdentity(request, reply);
+      if (!who) return reply;
+      const { id, teamId, step } = request.params;
+      const result = await readTeamSuggestions(id, teamId, Number(step), who.uid);
+      return result ?? fail(reply, 403, "permission-denied");
+    });
+
+    api.get<{ Params: { id: string; step: string } }>("/api/sessions/:id/suggestions/:step", async (request, reply) => {
+      const hosted = await hostedSession(request, reply);
+      if (!hosted) return reply;
+      const step = Number(request.params.step);
+      if (!Number.isInteger(step) || !lobby.formationOf(hosted.row)) return { count: 0, total: 0, options: [] };
+      const { row } = hosted;
+      const candidates = await sql<{ team_id: string; value: unknown }[]>`
+        select t.id as team_id, s.value from participants p
+        join participants t on t.session_id = p.session_id and t.id = p.team_id and t.kind = 'team' and t.captain_uid <> p.id
+        left join team_suggestions s on s.session_id = p.session_id and s.player_id = p.id
+          and s.step = ${step} and s.team_id = p.team_id and s.submitted_at >= ${new Date(normalizeState(row.state).startedAt ?? 0)}
+        where p.session_id = ${row.id} and p.kind = 'player'`;
+      const rules = new Map<string, ReturnType<typeof suggestionContext>>();
+      const eligible = candidates.flatMap((candidate) => {
+        if (!rules.has(candidate.team_id)) rules.set(candidate.team_id, suggestionContext(row, step, candidate.team_id));
+        const context = rules.get(candidate.team_id);
+        return context ? [candidate.value !== null && suggestionValue(context.rule, candidate.value) !== null] : [];
+      });
+      return { count: eligible.filter(Boolean).length, total: eligible.length, options: [] };
+    });
+
+    api.get<{ Params: { id: string; step: string } }>("/api/stream/suggestions/:id/:step", async (request, reply) => {
+      const hosted = await hostedSession(request, reply);
+      if (!hosted) return reply;
+      const step = Number(request.params.step);
+      if (!Number.isInteger(step)) return fail(reply, 400, "invalid-argument");
+      return stream(request, reply, `suggestions:${hosted.row.id}`, (event) => (event as { step: number }).step === step,
+        async () => ({ type: "changed" }), () => ({ type: "changed" }));
+    });
+
+    api.get<{ Params: { id: string; teamId: string; step: string } }>("/api/stream/suggestions/:id/:teamId/:step", async (request, reply) => {
+      const who = await requireIdentity(request, reply);
+      if (!who) return reply;
+      const { id, teamId, step } = request.params;
+      const stepNumber = Number(step);
+      if (!(await readTeamSuggestions(id, teamId, stepNumber, who.uid))) return fail(reply, 403, "permission-denied");
+      return stream(request, reply, `suggestions:${id}`, (event) => {
+        const { step, teamId: changedTeam } = event as { step: number; teamId?: string };
+        return step === stepNumber && (!changedTeam || changedTeam === teamId);
+      }, async () => ({ type: "changed" }), () => ({ type: "changed" }));
+    });
+
     // ---------------------------------------------------------------- ответы
 
     api.post<{ Params: { id: string }; Body: unknown }>("/api/sessions/:id/answers", { bodyLimit: SMALL_BODY }, async (request, reply) => {
@@ -1780,7 +1920,12 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       const hosted = await hostedSession(request, reply);
       if (!hosted) return reply;
       const step = Number(request.params.step) || 0;
-      await sql`delete from answers where session_id = ${hosted.row.id} and step = ${step}`;
+      await sql.begin(async (tx) => {
+        await tx`select id from sessions where id = ${hosted.row.id} for update`;
+        await tx`delete from answers where session_id = ${hosted.row.id} and step = ${step}`;
+        await tx`delete from team_suggestions where session_id = ${hosted.row.id} and step = ${step}`;
+      });
+      hub.publish(`suggestions:${hosted.row.id}`, { step });
       hub.publish(`answers:${hosted.row.id}`, { type: "clear", step });
       return { ok: true };
     });

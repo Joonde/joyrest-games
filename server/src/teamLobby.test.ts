@@ -141,6 +141,37 @@ describe.skipIf(!url)("командное лобби на PostgreSQL", () => {
     expect((await call("GET", "/api/sessions/buzz1/answers/2", host)).json()).toHaveLength(1);
   });
 
+  it("подсказки принадлежат своей команде, переживают замену и не входят в ответы, старый капитан теряет доступ", async () => {
+    await newSession("suggest1", { mode: "self", teamCount: 2, maxMembers: 4 });
+    const [captain, member, other] = await guests("suggest1", 3);
+    await call("POST", "/api/sessions/suggest1/teams", captain!.cookie, { id: "fox", name: "Лисы" });
+    await call("POST", "/api/sessions/suggest1/teams", other!.cookie, { id: "owl", name: "Совы" });
+    await call("POST", `/api/sessions/suggest1/participants/${member!.uid}/join`, member!.cookie, { name: "Игрок", teamId: "fox" });
+    await sql`update sessions set game_snapshot = ${sql.json({ content: { questions: [{ kind: "open", text: "Столица?", answers: ["Москва"] }] } })} where id = 'suggest1'`;
+    const opened = await call("POST", "/api/sessions/suggest1/apply", host, {
+      state: { phase: "playing", stage: "question", startedAt: "server", step: 0, answered: 0 },
+    });
+    expect(opened.statusCode, opened.body).toBe(200);
+    const hint = (cookie: string, value: unknown) => call("POST", "/api/sessions/suggest1/suggestions", cookie, { step: 0, value });
+    const team = (cookie: string) => call("GET", "/api/sessions/suggest1/teams/fox/suggestions/0", cookie);
+    expect((await hint(captain!.cookie, "Москва")).statusCode).toBe(403);
+    expect((await hint(member!.cookie, { lifeline: "call" })).statusCode).toBe(403);
+    expect((await hint(member!.cookie, " Рыбинск ")).statusCode).toBe(200);
+    expect((await hint(member!.cookie, "Москва")).statusCode).toBe(200);
+    expect((await team(captain!.cookie)).json()).toEqual({ count: 1, total: 1, options: [{ value: "Москва", count: 1 }] });
+    expect((await team(other!.cookie)).statusCode).toBe(403);
+    expect((await team(member!.cookie)).statusCode).toBe(403);
+    expect((await call("GET", "/api/sessions/suggest1/suggestions/0/me", member!.cookie)).json()).toEqual({ value: "Москва" });
+    expect((await call("GET", "/api/sessions/suggest1/suggestions/0", host)).json()).toEqual({ count: 1, total: 1, options: [] });
+    expect((await call("GET", "/api/sessions/suggest1/answers/0", host)).json()).toEqual([]);
+    expect((await call("POST", "/api/sessions/suggest1/participants/fox/captain", host, { uid: member!.uid })).statusCode).toBe(200);
+    expect((await team(captain!.cookie)).statusCode).toBe(403);
+    expect((await team(member!.cookie)).json()).toEqual({ count: 0, total: 1, options: [] });
+    expect((await hint(captain!.cookie, "Ответ после смены")).statusCode).toBe(200);
+    expect((await call("DELETE", "/api/sessions/suggest1/answers/0", host)).statusCode).toBe(200);
+    expect((await team(member!.cookie)).json()).toEqual({ count: 0, total: 1, options: [] });
+  });
+
   it("настройки при запуске: только режим команд, 1–20 команд, 2–10 мест, не больше 100 мест; «Случайные капитаны» — позже", async () => {
     expect((await newSession("bad1", { mode: "self", teamCount: 20, maxMembers: 10 })).statusCode).toBe(400);
     expect((await newSession("bad2", { mode: "randomCaptains" })).statusCode).toBe(400);

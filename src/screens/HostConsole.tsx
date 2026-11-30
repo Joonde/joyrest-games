@@ -1,3 +1,4 @@
+import { HostTeamSuggestions } from "../components/live/TeamSuggestions";
 import { PeekCard } from "../components/live/PeekCard";
 import { DeckStepper } from "../components/live/Decks";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -521,6 +522,7 @@ function Console({ session }: { session: Session }) {
                 rehearsal={false}
               />
             </Suspense>
+            <HostTeamSuggestions session={session} participants={participants} />
           </section>
         )}
         {tab === "game" && (

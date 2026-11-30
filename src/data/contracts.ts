@@ -1,3 +1,4 @@
+import type { SuggestionValue, TeamSuggestions } from "../core/teamSuggestions";
 /**
  * Интерфейсы слоя данных. Экраны, компоненты и механики работают только с ними
  * (экземпляры — в src/data/index.ts). Сейчас их реализует Firebase; при переезде
@@ -265,6 +266,12 @@ export interface TeamFormationResult {
  * несут `expectedRevision` (настройки, которые видел пульт): игра ушла вперёд — `formation-changed`, пульт берёт свежее.
  * Повтор после обрыва связи идёт с тем же `actionId` — сервер не перемешивает людей второй раз.
  */
+export interface TeamSuggestionsRepository {
+  submit(sessionId: string, step: number, startedAt: number | null, value: SuggestionValue): Promise<void>;
+  getOwn(sessionId: string, step: number): Promise<SuggestionValue | null>;
+  watch(sessionId: string, step: number, teamId: string | null, onValue: (value: TeamSuggestions) => void, onError: (error: Error) => void): Unsubscribe;
+}
+
 export interface TeamLobbyRepository {
   /** Общее лобби: карточки команд и счётчики; у пульта — с исключёнными. `null` — лобби вернули в прежнее. */
   watch(sessionId: string, onChange: (lobby: TeamLobbyPublic | null) => void, onError: (error: Error) => void): Unsubscribe;

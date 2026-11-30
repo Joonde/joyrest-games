@@ -464,6 +464,7 @@ export function QuizPlayerView({
   sending,
   onAnswer,
   personal,
+  suggestedText,
 }: PlayerViewProps<QuizContent, QuizAnswerValue>) {
   const q = currentQuestion(session, content);
   const [text, setText] = useState("");
@@ -471,6 +472,7 @@ export function QuizPlayerView({
   const left = secondsLeft(session.state, now);
 
   useEffect(() => setText(""), [q?.id]);
+  useEffect(() => { if (suggestedText) setText(suggestedText.text); }, [suggestedText]);
   const spinning = useDrawSpinning(session);
   // Монетка суперигры крутится на экране зала — телефон не выдаёт решение раньше.
   const coinNow = useServerNow(250, isSuperCoin(session));

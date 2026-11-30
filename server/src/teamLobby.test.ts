@@ -296,9 +296,15 @@ describe.skipIf(!url)("командное лобби на PostgreSQL", () => {
     const people = await guests("mv1", 4);
     await call("POST", "/api/sessions/mv1/team-formation/exclude", host, { pid: people[3]!.uid, excluded: true });
     await hostAct("mv1", "team-formation/distribute");
+    const realTeams = (await rows("mv1")).filter((r) => r.kind === "team");
+    const manualTeam = { name: "Вручную", kind: "team", score: 6 };
+    const board = Object.fromEntries(realTeams.map((team) => [team.id, { name: team.name, kind: "team", score: 0 }]));
+    await sql`update sessions set leaderboard = ${sql.json({ ...board, manual: manualTeam })} where id = 'mv1'`;
     // Сброс — команды удалены, игроки без команды, исключения очищены.
     const reset = (await hostAct("mv1", "team-formation/reset")).json();
     expect(reset.removedTeams).toHaveLength(2);
+    const [afterReset] = await sql`select leaderboard from sessions where id = 'mv1'`;
+    expect(afterReset?.leaderboard).toEqual({ manual: manualTeam });
     let all = await rows("mv1");
     expect(all.filter((r) => r.kind === "team")).toHaveLength(0);
     expect(all.every((r) => r.team_id === null)).toBe(true);
@@ -354,8 +360,12 @@ describe.skipIf(!url)("командное лобби на PostgreSQL", () => {
     expect((await call("POST", "/api/sessions/cap1/participants/tA/captain", host, { uid: c!.uid, auto: true })).statusCode).toBe(200);
     // Ручное назначение галочку не проверяет.
     expect((await call("POST", "/api/sessions/cap1/participants/tA/captain", host, { uid: b!.uid })).statusCode).toBe(200);
-    // Ведущий убирает команду — у членов нет висящей ссылки.
+    // Ведущий убирает команду: ссылки и запись табло исчезают вместе; ручная команда остаётся.
+    const manual = { name: "Ручная", kind: "team", score: 4 };
+    await sql`update sessions set leaderboard = ${sql.json({ tA: { name: "Лисы", kind: "team", score: 10 }, manual })} where id = 'cap1'`;
     expect((await call("DELETE", "/api/sessions/cap1/participants/tA", host)).statusCode).toBe(200);
+    const [session] = await sql`select leaderboard from sessions where id = 'cap1'`;
+    expect(session?.leaderboard).toEqual({ manual });
     const all = await rows("cap1");
     expect(all.some((r) => r.id === "tA")).toBe(false);
     expect(all.filter((r) => r.kind === "player").every((r) => r.team_id === null)).toBe(true);

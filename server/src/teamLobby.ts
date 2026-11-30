@@ -177,6 +177,15 @@ export function createTeamLobby(deps: TeamLobbyDeps) {
     if (out) out.session = true;
   }
 
+  /** Очередь игр и табло не должны видеть расформированную команду. Ручные строки в список id не входят. */
+  async function removeBoardTeams(tx: TransactionSql, sessionId: string, teamIds: string[], out: Changes) {
+    if (teamIds.length === 0) return;
+    const result = await tx`
+      update sessions set leaderboard = leaderboard - ${teamIds}::text[], version = version + 1, updated_at = now()
+      where id = ${sessionId} and leaderboard ?| ${teamIds}::text[]`;
+    if (result.count > 0) out.session = true;
+  }
+
   async function setTeam(tx: TransactionSql, sessionId: string, pids: readonly string[], teamId: string | null): Promise<ParticipantRow[]> {
     if (pids.length === 0) return [];
     return tx<ParticipantRow[]>`
@@ -617,6 +626,7 @@ export function createTeamLobby(deps: TeamLobbyDeps) {
           const teamIds = teams.map((t) => t.id);
           if (teamIds.length > 0) {
             await ctx.tx`delete from participants where session_id = ${ctx.session.id} and kind = 'team'`;
+            await removeBoardTeams(ctx.tx, ctx.session.id, teamIds, ctx.out);
           }
           ctx.out.removed.push(...teamIds);
           ctx.out.changed.push(...(await setTeam(ctx.tx, ctx.session.id, players.filter((p) => p.team_id !== null).map((p) => p.id), null)));
@@ -816,10 +826,13 @@ export function createTeamLobby(deps: TeamLobbyDeps) {
    * Без команды в запросе нынешняя команда сохраняется (в прежнем лобби вход без команды её стирал). Новый игрок во
    * время игры — в самую малочисленную команду со свободным местом (ТЗ 9.2); мест нет — ждёт ведущего.
    */
-  async function join(reply: FastifyReply, who: Identity, sessionId: string, body: Record<string, unknown>): Promise<{ created: boolean; teamId: string | null } | FastifyReply> {
+  async function join(reply: FastifyReply, who: Identity, sessionId: string, body: Record<string, unknown>): Promise<{ created: boolean; teamId: string | null } | null> {
     const pid = who.uid;
     const requested = typeof body.teamId === "string" ? body.teamId : null;
-    if (!validName(body.name)) return fail(reply, 400, "invalid-argument");
+    if (!validName(body.name)) {
+      fail(reply, 400, "invalid-argument");
+      return null;
+    }
     const name = body.name;
     const out: Changes = { changed: [], removed: [] };
     try {
@@ -866,7 +879,8 @@ export function createTeamLobby(deps: TeamLobbyDeps) {
       publish(sessionId, out);
       return created;
     } catch (error) {
-      return failWith(reply, error);
+      failWith(reply, error);
+      return null;
     }
   }
 
@@ -942,7 +956,7 @@ export function createTeamLobby(deps: TeamLobbyDeps) {
     try {
       await sql.begin(async (tx) => {
         await lock(tx, sessionId);
-        const session = await freshSession(tx, sessionId, false);
+        const session = await freshSession(tx, sessionId, true);
         const rows = await allRows(tx, sessionId);
         const target = rows.find((r) => r.id === pid);
         if (!target) return;
@@ -952,7 +966,8 @@ export function createTeamLobby(deps: TeamLobbyDeps) {
           throw new LobbyError(409, "failed-precondition");
         }
         if (target.kind === "team") {
-          out.changed.push(...(await setTeam(tx, sessionId, roster(rows).members(pid).map((m) => m.id), null)));
+          out.changed.push(...(await setTeam(tx, sessionId, crew.members(pid).map((m) => m.id), null)));
+          await removeBoardTeams(tx, sessionId, [pid], out);
         } else {
           await leaveTeam(tx, sessionId, rows, target, deps.phaseOf(session.state), now(), out);
         }

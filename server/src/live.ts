@@ -1296,7 +1296,7 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       const body = isRecord(request.body) ? request.body : {};
       if (lobby.formationOf(session)) {
         const joined = await lobby.join(reply, who, session.id, body);
-        if (!("created" in joined)) return joined;
+        if (!joined) return reply;
         // Первый гость — начало вечера (CLAUDE.md, «Время вечера»); дальше не перезаписывается.
         if (joined.created) await sql`update sessions set event_started_at = now() where id = ${id} and event_started_at is null`;
         // `teamId: null` во время игры — мест нет, гость ждёт ведущего (ТЗ 9.2).

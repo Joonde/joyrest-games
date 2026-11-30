@@ -250,10 +250,7 @@ export function TeamFormationCard({
     );
   const removeTeam = (team: Participant) =>
     run(
-      async () => {
-        await participantsRepo.remove(session.id, team.id);
-        if (session.leaderboard[team.id]) await sessionsRepo.apply(session.id, { leaderboard: { [team.id]: null } });
-      },
+      () => participantsRepo.remove(session.id, team.id),
       () => {
         setDisband(null);
         onToast(`«${team.name}» расформирована`);

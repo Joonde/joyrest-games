@@ -458,8 +458,9 @@ export function boardBuzzSync(session: Session, answers: Answer[], now?: number)
   const result = parseBoardResult(session.state.result);
   if (result.mode !== "buzz" || !result.armed) return null;
   // «Кот в мешке»: слово получают только сделавшие ставку.
-  const order = buzzOrder(answers.filter((a) => shown(session, a)), session.state.step).filter((pid) => !result.catStep || (result.bets[pid] ?? 0) > 0);
-  const next = syncBuzz(result.buzz, order);
+  const current = answers.filter((a) => shown(session, a));
+  const order = buzzOrder(current, session.state.step).filter((pid) => !result.catStep || (result.bets[pid] ?? 0) > 0);
+  const next = syncBuzz(result.buzz, order, current, session.state.step);
   if (!next) return null;
   let pausedAt = result.pausedAt;
   let speakSince = result.speakSince;

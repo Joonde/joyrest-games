@@ -34,6 +34,8 @@ import type {
   UsersRepository,
   VenuesRepository,
   HardwareRepository,
+  TeamLobbyRepository,
+  TeamSuggestionsRepository,
 } from "./contracts";
 import { answersRepository } from "./answers";
 import { authService as firebaseAuthService } from "./auth";
@@ -55,6 +57,8 @@ import { serverGameFolders, serverGamesRepository } from "./server/games";
 import { serverMediaRepository } from "./server/media";
 import { serverAnswersRepository } from "./server/answers";
 import { serverHardwareRepository } from "./server/hardware";
+import { serverTeamLobbyRepository } from "./server/teamLobby";
+import { serverTeamSuggestionsRepository } from "./server/teamSuggestions";
 import { serverClock } from "./server/clock";
 import { serverParticipantsRepository } from "./server/participants";
 import { serverProposalsRepository } from "./server/proposals";
@@ -95,6 +99,12 @@ export const participantsRepo: ParticipantsRepository = server ? serverParticipa
 export const answersRepo: AnswersRepository = server ? serverAnswersRepository : answersRepository;
 /** Физические кнопки доступны только на своём сервере; Firebase скрывает настройку. */
 export const hardwareRepo: HardwareRepository | null = server ? serverHardwareRepository : null;
+/** Управляемое командное лобби — только свой сервер; у Firebase — только прежнее лобби. */
+export const teamSuggestionsRepo: TeamSuggestionsRepository | null = server ? serverTeamSuggestionsRepository : null;
+export const teamLobbyRepo: TeamLobbyRepository | null = server ? serverTeamLobbyRepository : null;
+/** Сервер разрешил создание новых сессий с управляемым лобби. */
+export const teamLobbyAvailable = server && typeof document !== "undefined" &&
+  document.querySelector('meta[name="joyrest-team-lobby"]')?.getAttribute("content") === "on";
 export const resultsRepo: ResultsRepository = server ? serverResultsRepository : resultsRepository;
 export const clock: ClockService = server ? serverClock : firestoreClock;
 /** Быстрый канал (игровые комнаты) — только свой сервер; у Firebase — `unimplemented`. */

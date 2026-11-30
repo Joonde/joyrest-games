@@ -10,7 +10,7 @@ import { snapshotContent } from "../core/games";
 import { rankedLeaderboard, sortedLeaderboard } from "../core/leaderboard";
 import { roundLeaderboard } from "../core/rounds";
 import { maskedName, teamNameVisible, teamOrder, teamsReveal } from "../core/teams";
-import { clock, useGuestSignIn, useSessionByCode, type Session, type SoundCue } from "../data";
+import { clock, teamLobbyRepo, useGuestSignIn, useSessionByCode, type Session, type SoundCue, type TeamLobbyPublic } from "../data";
 import { BoardView } from "../components/live/BoardView";
 import { Podium } from "../components/live/Podium";
 import { Scene } from "../components/live/Scene";
@@ -401,10 +401,20 @@ function Lobby({ session }: { session: Session }) {
   const teams = session.playMode === "teams";
   const reveal = teamsReveal(session.state);
   const waitLabel = useWaitClock(session.createdAt);
+  // Управляемое лобби (ТЗ 8): только счётчики, без имён. Команды по-прежнему — из таблицы, которую ведёт пульт: при
+  // случайном делении они появляются целиком, после записи на сервере, а не по одной.
+  const managed = teams && session.teamFormation != null && teamLobbyRepo !== null;
+  const [lobby, setLobby] = useState<TeamLobbyPublic | null>(null);
+  useEffect(() => {
+    if (!managed || !teamLobbyRepo) return;
+    return teamLobbyRepo.watch(session.id, setLobby, () => undefined);
+  }, [managed, session.id]);
   if (teams && reveal.shown !== null) return <TeamsPresentation session={session} />;
   const board = sortedLeaderboard(session.leaderboard);
   const ordered = teams ? teamOrder(session.leaderboard) : [];
-  const phonesTotal = teams ? Object.values(reveal.sizes ?? {}).reduce((a, b) => a + b, 0) : 0;
+  const phonesTotal = managed && lobby ? lobby.joinedCount : teams ? Object.values(reveal.sizes ?? {}).reduce((a, b) => a + b, 0) : 0;
+  // «Случайно» до деления: команд ещё нет — показываем, сколько гостей ждут деления, а не «0 команд».
+  const waitingSplit = managed && lobby !== null && lobby.formation.mode === "randomTeams" && !lobby.formation.distributed && board.length === 0;
   return (
     <main className="screen screen--lobby">
       <div className="screen__qr">
@@ -421,11 +431,17 @@ function Lobby({ session }: { session: Session }) {
       <aside className="lobby-joined" aria-label="Кто присоединился">
         <div className="lobby-joined__head">
           <span className="lobby-joined__label">Присоединились</span>
-          <span className="lobby-joined__count">{board.length}</span>
+          <span className="lobby-joined__count">{waitingSplit ? phonesTotal : board.length}</span>
           <span className="lobby-joined__sub">
-            {teams ? `${teamWord(board.length)}${phonesTotal > 0 ? ` · телефонов ${phonesTotal}` : ""}` : playerWord(board.length)} · ждём {waitLabel}
+            {waitingSplit
+              ? playerWord(phonesTotal)
+              : teams
+                ? `${teamWord(board.length)}${phonesTotal > 0 ? ` · телефонов ${phonesTotal}` : ""}`
+                : playerWord(board.length)}{" "}
+            · ждём {waitLabel}
           </span>
         </div>
+        {waitingSplit && <p className="screen-note lobby-joined__split">Ведущий скоро разделит всех на команды</p>}
         <div className={`chips lobby-joined__list${board.length > 60 ? " is-dense is-tiny" : board.length > 40 ? " is-dense" : board.length > 14 ? " is-compact" : ""}`} aria-live="polite">
           {teams
             ? ordered.map((team) => {

@@ -437,6 +437,7 @@ export function HundredHostControls({ session, content, answers, participants, c
         <div className="host-quiz__live" aria-live="polite">
           {timer}
           <span>{rehearsal ? "Репетиция: нажатий нет — назначьте, кто играет" : `Нажали: ${r.buzz.order.length}`}</span>
+          {r.buzz.order.map((pid) => r.buzz.authors?.[pid] && <span key={pid}>{nameOf(pid)} · {r.buzz.authors[pid]}</span>)}
         </div>
       )}
       {r.mode === "play" && (

@@ -70,7 +70,18 @@ describe("сервер", () => {
     const res = await server.inject("/host/123456");
     expect(res.body).toContain('<meta name="joyrest-data" content="server">');
     expect(res.body).not.toContain("firebase");
+    expect(res.body).not.toContain("joyrest-team-lobby");
     await server.close();
+  });
+
+  it.each(["server", "firebase"] as const)("метка лобби при включённой настройке, слой %s", async (dataBackend) => {
+    const server = buildApp({ version: "abc", publicDir: site(), checkDatabase: async () => true, dataBackend, live: { teamLobby: true } });
+    try {
+      const res = await server.inject("/studio");
+      expect(res.body.includes('<meta name="joyrest-team-lobby" content="on">')).toBe(dataBackend === "server");
+    } finally {
+      await server.close();
+    }
   });
 });
 

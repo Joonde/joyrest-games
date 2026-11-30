@@ -474,7 +474,8 @@ export function buzzSync(session: Session, answers: Answer[]): SessionChange | n
   const result = parseResult(session.state.result);
   if (!result.buzz) return null;
   // Нажатие с прошлого показа вопроса в очередь не встаёт (К-Н-6).
-  const next = syncBuzz(result.buzz, buzzOrder(shownAnswers(answers, session.state.startedAt), session.state.step));
+  const current = shownAnswers(answers, session.state.startedAt);
+  const next = syncBuzz(result.buzz, buzzOrder(current, session.state.step), current, session.state.step);
   return next ? { state: { result: { ...asRecord(session.state.result), buzz: next } } } : null;
 }
 

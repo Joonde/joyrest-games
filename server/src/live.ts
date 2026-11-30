@@ -21,14 +21,21 @@ import { retentionCutoff } from "../../src/core/retention";
 import { EVENING_MECHANIC, moveProgram, newProgram, NOT_IN_EVENING, parseProgram, PROGRAM_LIMITS, publicProgram, storedSnapshots, type ProgramAction, type StoredProgram } from "../../src/core/program";
 import { parseCue, parseMix, parseMusic, parsePeek, parseScreenReport, parseSlide, parseTeams, SCREEN_STALE_MS } from "../../src/data/cues";
 import * as permissions from "../../src/data/permissions";
-import type { ChangeExpect, Leaderboard, LeaderboardEntry, LeaderboardPatch, Participant, ScreenStatus, SessionPhase, SessionState, StepStage } from "../../src/data/types";
+import type { ChangeExpect, Leaderboard, LeaderboardEntry, LeaderboardPatch, ScreenStatus, SessionPhase, SessionState, StepStage } from "../../src/data/types";
 import { awardGamePoints } from "./staff";
 import { WindowLimiter } from "./lead";
 import { randomBytes } from "node:crypto";
 import { isOnline } from "../../src/core/presence";
 import { actorOf, apiGuard, deviceCookie, identityOf, tokenHash, type Identity } from "./auth";
-import { canHardwareBuzz, type HardwareSource } from "../../src/core/hardware";
+import { canHardwareBuzz, canTeamMemberBuzz, type HardwareSource } from "../../src/core/hardware";
+import { snapshotContent } from "../../src/core/games";
+import { parseLotto } from "../../src/mechanics/lotto/content";
+import { validMemberClaim } from "../../src/mechanics/lotto/logic";
+import { aggregateSuggestions, suggestionRule, suggestionValue } from "../../src/core/teamSuggestions";
 import { survivalEventFor, survivalSessionFor } from "./survivalPrivacy";
+import { PARTICIPANT_COLUMNS, participantOf, type ParticipantRow } from "./participantRows";
+import { createTeamLobby, NO_TEAM_LOBBY } from "./teamLobby";
+import { newFormation, parseTeamFormation, publicFormation } from "../../src/core/teamFormation";
 
 export interface LiveOptions {
   sql: Sql;
@@ -37,6 +44,8 @@ export interface LiveOptions {
   now?: () => number;
   /** Пауза между «я жив» в потоке, мс. */
   keepAliveMs?: number;
+  /** Управляемое командное лобби (`teamLobbyEnabled`); выключено — сессии только с прежним лобби. По умолчанию да (тесты). */
+  teamLobby?: boolean;
   /**
    * Оформление под заказчика в сессиях (по умолчанию да). В Лайте нет: это платный «Фирменный шаблон», в тариф не
    * входит — сервер такое оформление не сохраняет, что бы ни прислал браузер.
@@ -171,9 +180,11 @@ interface SessionRow {
   program?: unknown;
   /** Оформление под заказчика (миграция 0027, `src/core/branding.ts`). */
   branding?: unknown;
+  /** Управляемое командное лобби (миграция 0050, `src/core/teamFormation.ts`); null — прежнее лобби. */
+  team_formation?: unknown;
 }
 
-const SESSION_COLUMNS = ["id", "code", "host_id", "game_id", "game_title", "mechanic", "game_snapshot", "theme_id", "play_mode", "screen_mode", "state", "leaderboard", "created_at", "started_at", "event_started_at", "breaks", "program", "branding"];
+const SESSION_COLUMNS = ["id", "code", "host_id", "game_id", "game_title", "mechanic", "game_snapshot", "theme_id", "play_mode", "screen_mode", "state", "leaderboard", "created_at", "started_at", "event_started_at", "breaks", "program", "branding", "team_formation"];
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const CODE = /^\d{6}$/;
 const PHASES = new Set<SessionPhase>(["lobby", "playing", "finished"]);
@@ -264,6 +275,12 @@ function blockGameId(row: SessionRow): string | null {
   return program?.at === "block" ? (program.blocks[program.index]?.gameId ?? null) : null;
 }
 
+function teamFormationOf(row: SessionRow) {
+  if (row.play_mode !== "teams") return null;
+  const formation = parseTeamFormation(row.team_formation ?? null);
+  return formation ? publicFormation(formation) : null;
+}
+
 interface SessionViewer {
   uid: string | null;
   full: boolean;
@@ -290,6 +307,8 @@ function sessionOf(row: SessionRow, viewer: SessionViewer = { uid: null, full: f
     // Программа вечера без снимков игр (их знает только сервер).
     program: publicProgram(row.program ?? null),
     branding: parseBranding(row.branding ?? null),
+    // Без списка исключённых: снимок сессии уходит всем, исключения видит только пульт (поток лобби).
+    teamFormation: teamFormationOf(row),
     version: row.version,
   };
   return survivalSessionFor(session, viewer.uid, viewer.full);
@@ -491,29 +510,6 @@ export const PLAYING_RESET: CheckedChange["state"] = {
   result: null,
 };
 
-interface ParticipantRow {
-  id: string;
-  name: string;
-  kind: string;
-  team_id: string | null;
-  captain_uid: string;
-  joined_at: Date | null;
-  seen_at: Date | null;
-}
-
-const PARTICIPANT_COLUMNS = ["id", "name", "kind", "team_id", "captain_uid", "joined_at", "seen_at"];
-
-function participantOf(row: ParticipantRow): Participant {
-  return {
-    id: row.id,
-    name: row.name,
-    kind: row.kind === "team" ? "team" : "player",
-    teamId: row.team_id,
-    captainUid: row.captain_uid,
-    joinedAt: row.joined_at ? row.joined_at.getTime() : null,
-    seenAt: row.seen_at ? row.seen_at.getTime() : null,
-  };
-}
 
 interface AnswerRow {
   step: number;
@@ -523,6 +519,7 @@ interface AnswerRow {
   submitted_at: Date | null;
   /** Телефон по умолчанию; физический источник появляется из миграции 0049. */
   source?: "phone" | HardwareSource;
+  buzz_author?: string | null;
 }
 
 function answerOf(row: AnswerRow) {
@@ -534,6 +531,7 @@ function answerOf(row: AnswerRow) {
     value: row.value ?? null,
     submittedAt: row.submitted_at ? row.submitted_at.getTime() : null,
     source: row.source ?? "phone",
+    ...(row.buzz_author ? { buzzAuthor: row.buzz_author } : {}),
   };
 }
 
@@ -737,6 +735,27 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       return { who, row };
     }
 
+    // Управляемое командное лобби (`teamLobby.ts`): у сессий без `team_formation` прежние запросы ниже не меняются.
+    const lobby = createTeamLobby({
+      sql,
+      hub,
+      now,
+      phaseOf: (state) => normalizeState(state).phase,
+      stageOf: (state) => normalizeState(state).stage,
+      fail,
+      requireIdentity,
+      loadSession,
+      stream,
+      publishParticipant,
+      publishSession: async (sessionId) => {
+        const fresh = await loadSession(sessionId);
+        // Полный снимок существует только внутри сервера; поток сессии выдаёт каждому свою часть.
+        if (fresh) hub.publish(`session:${sessionId}`, { type: "snapshot", session: sessionOf(fresh, { uid: fresh.host_id, full: true }) });
+      },
+    });
+    lobby.register(api);
+    api.addHook("onClose", async () => lobby.close());
+
     /** Кто может завершить: ведущий игры и владелец — любую; помощник владельца — только брошенную (`staleOnly`). */
     async function finishableSession(
       request: FastifyRequest<{ Params: { id: string } }>,
@@ -868,16 +887,27 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
         snapshot = program.snapshots[0] ?? null;
       }
       const branding = options.brandings === false ? null : parseBranding(body.branding ?? null);
+      // Командное лобби (ТЗ 7.1): только в режиме команд; неверные настройки — отказ, а не молчаливое прежнее лобби.
+      const playMode = body.playMode === "teams" ? "teams" : "solo";
+      let formation = null;
+      // Выключено на этом сервере или «Олимп» (ТЗ 11) — прежнее лобби, что бы ни прислал браузер (старая вкладка).
+      const lobbyAllowed = options.teamLobby !== false && !NO_TEAM_LOBBY.has(mechanic ?? "");
+      const askedFormation = !lobbyAllowed || (isRecord(body.teamFormation) && body.teamFormation.mode === "legacy") ? null : body.teamFormation;
+      if (askedFormation !== undefined && askedFormation !== null) {
+        formation = playMode === "teams" ? newFormation(askedFormation) : null;
+        if (!formation) return fail(reply, 400, "invalid-argument");
+      }
       for (let attempt = 0; attempt < 10; attempt++) {
         const code = generateSessionCode();
         // Код занят незавершённой сессией — уникальный индекс не даст записать, пробуем другой.
         const rows = await sql`
-          insert into sessions (id, code, host_id, game_id, game_title, mechanic, game_snapshot, theme_id, play_mode, screen_mode, state, program, branding)
+          insert into sessions (id, code, host_id, game_id, game_title, mechanic, game_snapshot, theme_id, play_mode, screen_mode, state, program, branding, team_formation)
           values (${id}, ${code}, ${who.uid}, ${typeof body.gameId === "string" ? body.gameId : null}, ${text(body.gameTitle, 200)},
                   ${mechanic}, ${sql.json(snapshot as never)},
-                  ${text(body.themeId, 40) || "joyrest"}, ${body.playMode === "teams" ? "teams" : "solo"},
+                  ${text(body.themeId, 40) || "joyrest"}, ${playMode},
                   ${body.screenMode === "remote" || body.screenMode === "none" ? body.screenMode : "laptop"}, ${sql.json(state as never)},
-                  ${program ? sql.json(program as never) : null}, ${branding ? sql.json(branding as never) : null})
+                  ${program ? sql.json(program as never) : null}, ${branding ? sql.json(branding as never) : null},
+                  ${formation ? sql.json(formation as never) : null})
           on conflict do nothing returning id`;
         if (rows.length > 0) return { id, code };
         const again = await loadSession(id);
@@ -1159,6 +1189,7 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
             breaks = ${tx.json(breaks as never)}, version = version + 1,
             updated_at = case when ${touch} then now() else updated_at end, hidden_at = null
           where id = ${row.id}`;
+        await tx`delete from team_suggestions where session_id = ${row.id}`;
         const steps = [...new Set(archived.map((x) => -(x.step + 100_000 * (parsed.index + 1)) - 1))];
         const fresh = await tx<SessionRow[]>`select ${tx(SESSION_COLUMNS)}, version::int as version from sessions where id = ${row.id}`;
         // Внутренний полный снимок: перед отправкой каждый поток персонализирует его отдельно.
@@ -1228,13 +1259,27 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
     api.get<{ Params: { id: string; pid: string } }>("/api/sessions/:id/participants/:pid", async (request, reply) => {
       const who = await requireIdentity(request, reply);
       if (!who) return reply;
+      const session = await loadSession(request.params.id);
+      const managed = session ? lobby.formationOf(session) !== null : false;
+      // Управляемое лобби: чужие составы и связь не раскрываются — только свой участник или ведущему (ТЗ 13.1).
+      if (session && !permissions.canReadParticipant(who.uid, { hostId: session.host_id }, request.params.pid, managed)) {
+        return fail(reply, 403, "permission-denied");
+      }
       const row = await loadParticipant(request.params.id, request.params.pid);
-      return row ? participantOf(row) : fail(reply, 404, "not-found");
+      if (!row) return fail(reply, 404, "not-found");
+      const participant = participantOf(row);
+      // «Не хочу быть капитаном» видят только сам гость и ведущий.
+      if (participant.noCaptain && who.uid !== row.id && !(session && permissions.canControlSession(who.uid, { hostId: session.host_id }))) {
+        delete participant.noCaptain;
+      }
+      return participant;
     });
 
     api.get<{ Params: { id: string } }>("/api/sessions/:id/teams", async (request, reply) => {
       const who = await requireIdentity(request, reply);
       if (!who) return reply;
+      const session = await loadSession(request.params.id);
+      if (session && lobby.formationOf(session)) return lobby.listTeams(session.id);
       const rows = await sql<ParticipantRow[]>`
         select ${sql(PARTICIPANT_COLUMNS)} from participants where session_id = ${request.params.id} and kind = 'team'`;
       return rows.map(participantOf).sort((a, b) => a.name.localeCompare(b.name, "ru"));
@@ -1256,6 +1301,14 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       if (!session) return fail(reply, 404, "not-found");
       if (normalizeState(session.state).phase === "finished") return fail(reply, 403, "permission-denied");
       const body = isRecord(request.body) ? request.body : {};
+      if (lobby.formationOf(session)) {
+        const joined = await lobby.join(reply, who, session.id, body);
+        if (!joined) return reply;
+        // Первый гость — начало вечера (CLAUDE.md, «Время вечера»); дальше не перезаписывается.
+        if (joined.created) await sql`update sessions set event_started_at = now() where id = ${id} and event_started_at is null`;
+        // `teamId: null` во время игры — мест нет, гость ждёт ведущего (ТЗ 9.2).
+        return { ok: true, teamId: joined.teamId };
+      }
       const teamId = typeof body.teamId === "string" ? body.teamId : null;
       if (!validName(body.name) || (teamId !== null && !(await isTeam(id, teamId)))) return fail(reply, 400, "invalid-argument");
       const existing = await loadParticipant(id, pid);
@@ -1280,12 +1333,16 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       const teamId = typeof body.id === "string" && ID.test(body.id) ? body.id : null;
       if (session.play_mode !== "teams" || normalizeState(session.state).phase === "finished") return fail(reply, 403, "permission-denied");
       if (!teamId || !validName(body.name)) return fail(reply, 400, "invalid-argument");
+      if (lobby.formationOf(session)) return lobby.createTeam(reply, who, session.id, teamId, body.name as string);
       // Одно устройство — одна команда; в сессии — не больше MAX_TEAMS команд (спам на большом экране).
       // Подсчёт и вставка — в одной транзакции под замком сессии: две вкладки или повтор после
       // обрыва не создадут вторую команду с тем же капитаном и не пробьют лимит.
       const teamName = body.name as string;
       const outcome = await sql.begin(async (tx) => {
         await tx`select pg_advisory_xact_lock(hashtext(${`teams:${session.id}`}::text))`;
+        // Ведущий как раз включил управляемое лобби — команда по старым правилам (без лимитов и проверки дублей) не создаётся.
+        const [mode] = await tx<{ managed: boolean }[]>`select team_formation is not null and team_formation->>'mode' <> 'legacy' as managed from sessions where id = ${session.id}`;
+        if (mode?.managed) return { error: 409 as const };
         const [counts] = await tx<{ mine: number; total: number }[]>`
           select count(*) filter (where captain_uid = ${who.uid} and id <> ${teamId})::int as mine, count(*)::int as total
           from participants where session_id = ${session.id} and kind = 'team'`;
@@ -1312,6 +1369,10 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       if (!hosted) return reply;
       const name = isRecord(request.body) ? request.body.name : null;
       if (!validName(name)) return fail(reply, 400, "invalid-argument");
+      // Управляемое лобби: название команды — без дублей (ТЗ 6.1.10).
+      if (lobby.formationOf(hosted.row) && (await loadParticipant(hosted.row.id, request.params.pid))?.kind === "team") {
+        return lobby.renameByHost(reply, hosted.who, hosted.row.id, request.params.pid, name);
+      }
       const [row] = await sql<ParticipantRow[]>`
         update participants set name = ${name} where session_id = ${hosted.row.id} and id = ${request.params.pid}
         returning ${sql(PARTICIPANT_COLUMNS)}`;
@@ -1325,6 +1386,11 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       if (!hosted) return reply;
       const uid = isRecord(request.body) ? request.body.uid : null;
       if (typeof uid !== "string" || !ID.test(uid)) return fail(reply, 400, "invalid-argument");
+      // Управляемое лобби: новый капитан — член этой команды; автосмена (`auto`) перепроверяется под замком (ТЗ 6.5).
+      if (lobby.formationOf(hosted.row)) {
+        const auto = isRecord(request.body) && request.body.auto === true;
+        return lobby.setCaptain(reply, hosted.row.id, request.params.pid, uid, auto);
+      }
       const [row] = await sql<ParticipantRow[]>`
         update participants set captain_uid = ${uid} where session_id = ${hosted.row.id} and id = ${request.params.pid}
         returning ${sql(PARTICIPANT_COLUMNS)}`;
@@ -1365,7 +1431,8 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       const session = await loadSession(request.params.id);
       if (!session || normalizeState(session.state).phase === "finished") return fail(reply, 404, "not-found");
       const rows = await sql<ParticipantRow[]>`select ${sql(PARTICIPANT_COLUMNS)} from participants where session_id = ${session.id}`;
-      const teams = new Map(rows.filter((r) => r.kind === "team").map((r) => [r.id, r.name]));
+      // Управляемое лобби: без названия команды — только имена (решение владельца 28 ноября 2026, ТЗ 13.1).
+      const teams = lobby.formationOf(session) ? new Map<string, string>() : new Map(rows.filter((r) => r.kind === "team").map((r) => [r.id, r.name]));
       const at = now();
       return rows
         .filter((r) => r.kind === "player" && r.id !== who.uid && !isOnline(participantOf(r), at))
@@ -1509,6 +1576,7 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
     api.delete<{ Params: { id: string; pid: string } }>("/api/sessions/:id/participants/:pid", async (request, reply) => {
       const hosted = await hostedSession(request, reply);
       if (!hosted) return reply;
+      if (lobby.formationOf(hosted.row)) return lobby.remove(reply, hosted.row.id, request.params.pid);
       await sql`delete from participants where session_id = ${hosted.row.id} and id = ${request.params.pid}`;
       publishParticipant(hosted.row.id, null, request.params.pid);
       return { ok: true };
@@ -1581,8 +1649,8 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       let outcome: BuzzOutcome;
       try {
         outcome = await sql.begin<BuzzOutcome>(async (tx) => {
-          const [fresh] = await tx<{ state: unknown; mechanic: string | null; game_snapshot: unknown }[]>`
-            select state, mechanic, game_snapshot from sessions where id = ${hosted.row.id} for share`;
+          const [fresh] = await tx<{ state: unknown; mechanic: string | null; game_snapshot: unknown; play_mode: string; team_formation: unknown }[]>`
+            select state, mechanic, game_snapshot, play_mode, team_formation from sessions where id = ${hosted.row.id} for share`;
           if (!fresh) return { status: "rejected" };
           const [binding] = await tx<(HardwareBindingRow & { captain_uid: string })[]>`
             select ${tx(HARDWARE_COLUMNS.map((column) => `b.${column}`))}, p.captain_uid
@@ -1599,14 +1667,14 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
           const step = state.step;
           const staleBefore = new Date(state.startedAt ?? 0);
           const [answer] = await tx<AnswerRow[]>`
-            insert into answers (session_id, step, pid, uid, value, submitted_at, source, hardware_event_id, hardware_binding_id)
+            insert into answers (session_id, step, pid, uid, value, submitted_at, source, hardware_event_id, hardware_binding_id, buzz_author)
             values (${hosted.row.id}, ${step}, ${binding.participant_id}, ${binding.captain_uid}, ${tx.json({ buzz: true })},
-              ${new Date(time)}, ${binding.source}, ${eventId}, ${binding.id})
+              ${new Date(time)}, ${binding.source}, ${eventId}, ${binding.id}, ${lobby.formationOf(fresh) ? binding.alias : null})
             on conflict (session_id, step, pid) do update set uid = excluded.uid, value = excluded.value,
               submitted_at = excluded.submitted_at, source = excluded.source,
-              hardware_event_id = excluded.hardware_event_id, hardware_binding_id = excluded.hardware_binding_id
+              hardware_event_id = excluded.hardware_event_id, hardware_binding_id = excluded.hardware_binding_id, buzz_author = excluded.buzz_author
             where answers.submitted_at < ${staleBefore}
-            returning step, pid, uid, value, submitted_at, source`;
+            returning step, pid, uid, value, submitted_at, source, buzz_author`;
           return answer ? { status: "sent", answer } : { status: "rejected" };
         });
       } catch (error) {
@@ -1619,6 +1687,144 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
         return { result: "sent" };
       }
       return { result: outcome.status };
+    });
+
+    // Состав и шаг проверяются в одной транзакции. В потоке только сигнал перечитать данные,
+    // поэтому бывший капитан не получает новых подсказок даже со старым открытым соединением.
+    function suggestionContext(row: SessionRow, step: number, teamId: string) {
+      const state = normalizeState(row.state);
+      if (!lobby.formationOf(row) || !permissions.canSubmitAnswer(state, step, now())) return null;
+      const rule = suggestionRule({ mechanic: row.mechanic, gameSnapshot: row.game_snapshot, state }, teamId);
+      return rule ? { state, rule, since: new Date(state.startedAt ?? 0) } : null;
+    }
+
+    api.post<{ Params: { id: string }; Body: unknown }>("/api/sessions/:id/suggestions", { bodyLimit: SMALL_BODY }, async (request, reply) => {
+      const who = await requireIdentity(request, reply);
+      if (!who) return reply;
+      const { id } = request.params;
+      const body = isRecord(request.body) ? request.body : {};
+      const step = body.step;
+      if (!ID.test(id) || typeof step !== "number" || !Number.isInteger(step)) return fail(reply, 400, "invalid-argument");
+      const accepted = await sql.begin(async (tx) => {
+        await tx`select pg_advisory_xact_lock(hashtext(${`teams:${id}`}::text))`;
+        const [session] = await tx<SessionRow[]>`select ${tx(SESSION_COLUMNS)} from sessions where id = ${id} for share`;
+        if (!session || !lobby.formationOf(session)) return null;
+        const [member] = await tx<{ team_id: string; captain_uid: string }[]>`
+          select p.team_id, t.captain_uid from participants p
+          join participants t on t.session_id = p.session_id and t.id = p.team_id and t.kind = 'team'
+          where p.session_id = ${id} and p.id = ${who.uid} and p.kind = 'player'`;
+        if (!member || member.captain_uid === who.uid) return null;
+        const context = suggestionContext(session, step, member.team_id);
+        if (!context || (body.startedAt !== undefined && body.startedAt !== context.state.startedAt)) return null;
+        const value = suggestionValue(context.rule, body.value);
+        if (value === null) return null;
+        await tx`
+          insert into team_suggestions (session_id, step, team_id, player_id, value, submitted_at)
+          values (${id}, ${step}, ${member.team_id}, ${who.uid}, ${tx.json(value as never)}, ${new Date(now())})
+          on conflict (session_id, step, player_id) do update set
+            team_id = excluded.team_id, value = excluded.value, submitted_at = excluded.submitted_at`;
+        return member.team_id;
+      });
+      if (!accepted) return fail(reply, 403, "permission-denied");
+      hub.publish(`suggestions:${id}`, { step, teamId: accepted });
+      return { ok: true };
+    });
+
+    api.get<{ Params: { id: string; step: string } }>("/api/sessions/:id/suggestions/:step/me", async (request, reply) => {
+      const who = await requireIdentity(request, reply);
+      if (!who) return reply;
+      const { id, step: rawStep } = request.params;
+      const step = Number(rawStep);
+      if (!ID.test(id) || !Number.isInteger(step)) return fail(reply, 400, "invalid-argument");
+      const value = await sql.begin(async (tx) => {
+        await tx`select pg_advisory_xact_lock(hashtext(${`teams:${id}`}::text))`;
+        const [session] = await tx<SessionRow[]>`select ${tx(SESSION_COLUMNS)} from sessions where id = ${id} for share`;
+        if (!session) return null;
+        const [member] = await tx<{ team_id: string; captain_uid: string }[]>`
+          select p.team_id, t.captain_uid from participants p
+          join participants t on t.session_id = p.session_id and t.id = p.team_id and t.kind = 'team'
+          where p.session_id = ${id} and p.id = ${who.uid} and p.kind = 'player'`;
+        if (!member || member.captain_uid === who.uid) return null;
+        const context = suggestionContext(session, step, member.team_id);
+        if (!context) return null;
+        const [own] = await tx<{ value: unknown }[]>`
+          select value from team_suggestions where session_id = ${id} and step = ${step}
+            and player_id = ${who.uid} and team_id = ${member.team_id} and submitted_at >= ${context.since}`;
+        return own ? suggestionValue(context.rule, own.value) : null;
+      });
+      return { value };
+    });
+
+    async function readTeamSuggestions(id: string, teamId: string, step: number, uid: string) {
+      if (!ID.test(id) || !ID.test(teamId) || !Number.isInteger(step)) return null;
+      return sql.begin(async (tx) => {
+        await tx`select pg_advisory_xact_lock(hashtext(${`teams:${id}`}::text))`;
+        const [session] = await tx<SessionRow[]>`select ${tx(SESSION_COLUMNS)} from sessions where id = ${id} for share`;
+        if (!session) return null;
+        const context = suggestionContext(session, step, teamId);
+        if (!context) return null;
+        const [team] = await tx<{ captain_uid: string }[]>`
+          select captain_uid from participants where session_id = ${id} and id = ${teamId} and kind = 'team'`;
+        if (!team) return null;
+        const members = await tx<{ id: string; value: unknown }[]>`
+          select p.id, s.value from participants p
+          left join team_suggestions s on s.session_id = p.session_id and s.player_id = p.id
+            and s.step = ${step} and s.team_id = p.team_id and s.submitted_at >= ${context.since}
+          where p.session_id = ${id} and p.team_id = ${teamId} and p.kind = 'player' order by p.joined_at, p.id`;
+        if (uid !== session.host_id && (uid !== team.captain_uid || !members.some((member) => member.id === uid))) return null;
+        const eligible = members.filter((member) => member.id !== team.captain_uid);
+        return aggregateSuggestions(context.rule, eligible.filter((member) => member.value != null).map((member) => member.value), eligible.length);
+      });
+    }
+
+    api.get<{ Params: { id: string; teamId: string; step: string } }>("/api/sessions/:id/teams/:teamId/suggestions/:step", async (request, reply) => {
+      const who = await requireIdentity(request, reply);
+      if (!who) return reply;
+      const { id, teamId, step } = request.params;
+      const result = await readTeamSuggestions(id, teamId, Number(step), who.uid);
+      return result ?? fail(reply, 403, "permission-denied");
+    });
+
+    api.get<{ Params: { id: string; step: string } }>("/api/sessions/:id/suggestions/:step", async (request, reply) => {
+      const hosted = await hostedSession(request, reply);
+      if (!hosted) return reply;
+      const step = Number(request.params.step);
+      if (!Number.isInteger(step) || !lobby.formationOf(hosted.row)) return { count: 0, total: 0, options: [] };
+      const { row } = hosted;
+      const candidates = await sql<{ team_id: string; value: unknown }[]>`
+        select t.id as team_id, s.value from participants p
+        join participants t on t.session_id = p.session_id and t.id = p.team_id and t.kind = 'team' and t.captain_uid <> p.id
+        left join team_suggestions s on s.session_id = p.session_id and s.player_id = p.id
+          and s.step = ${step} and s.team_id = p.team_id and s.submitted_at >= ${new Date(normalizeState(row.state).startedAt ?? 0)}
+        where p.session_id = ${row.id} and p.kind = 'player'`;
+      const rules = new Map<string, ReturnType<typeof suggestionContext>>();
+      const eligible = candidates.flatMap((candidate) => {
+        if (!rules.has(candidate.team_id)) rules.set(candidate.team_id, suggestionContext(row, step, candidate.team_id));
+        const context = rules.get(candidate.team_id);
+        return context ? [candidate.value !== null && suggestionValue(context.rule, candidate.value) !== null] : [];
+      });
+      return { count: eligible.filter(Boolean).length, total: eligible.length, options: [] };
+    });
+
+    api.get<{ Params: { id: string; step: string } }>("/api/stream/suggestions/:id/:step", async (request, reply) => {
+      const hosted = await hostedSession(request, reply);
+      if (!hosted) return reply;
+      const step = Number(request.params.step);
+      if (!Number.isInteger(step)) return fail(reply, 400, "invalid-argument");
+      return stream(request, reply, `suggestions:${hosted.row.id}`, (event) => (event as { step: number }).step === step,
+        async () => ({ type: "changed" }), () => ({ type: "changed" }));
+    });
+
+    api.get<{ Params: { id: string; teamId: string; step: string } }>("/api/stream/suggestions/:id/:teamId/:step", async (request, reply) => {
+      const who = await requireIdentity(request, reply);
+      if (!who) return reply;
+      const { id, teamId, step } = request.params;
+      const stepNumber = Number(step);
+      if (!(await readTeamSuggestions(id, teamId, stepNumber, who.uid))) return fail(reply, 403, "permission-denied");
+      return stream(request, reply, `suggestions:${id}`, (event) => {
+        const { step, teamId: changedTeam } = event as { step: number; teamId?: string };
+        return step === stepNumber && (!changedTeam || changedTeam === teamId);
+      }, async () => ({ type: "changed" }), () => ({ type: "changed" }));
     });
 
     // ---------------------------------------------------------------- ответы
@@ -1635,27 +1841,43 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       // Только на текущий открытый вопрос и пока не вышло время — по часам сервера.
       const time = now();
       if (!permissions.canSubmitAnswer(normalizeState(session.state), step as number, time)) return { result: "rejected" };
-      // Отвечает сам игрок или капитан своей команды.
-      const participant = await loadParticipant(session.id, pid);
-      if (!participant || participant.captain_uid !== who.uid) return { result: "rejected" };
       const value = sql.json((body.value ?? null) as never);
       // Проверка шага и запись — под блокировкой строки сессии (for share): пока пульт пишет
       // «Показать ответ» (for update), ответ ждёт и потом видит уже закрытый вопрос — принятых,
       // но не посчитанных ответов не бывает.
       const row = await sql.begin(async (tx) => {
-        const [fresh] = await tx<{ state: unknown }[]>`select state from sessions where id = ${session.id} for share`;
+        if (lobby.formationOf(session)) await tx`select pg_advisory_xact_lock(hashtext(${`teams:${session.id}`}::text))`;
+        const [fresh] = await tx<SessionRow[]>`
+          select ${tx(SESSION_COLUMNS)} from sessions where id = ${session.id} for share`;
         if (!fresh) return undefined;
         const state = normalizeState(fresh.state);
         if (!permissions.canSubmitAnswer(state, step as number, now())) return undefined;
+        const participants = await tx<Pick<ParticipantRow, "id" | "kind" | "team_id" | "captain_uid" | "name">[]>`
+          select id, kind, team_id, captain_uid, name from participants
+          where session_id = ${session.id} and id in (${pid}, ${who.uid}) order by id for share`;
+        const recipient = participants.find((p) => p.id === pid);
+        if (!recipient) return undefined;
+        const managedTeam = recipient.kind === "team" && lobby.formationOf(fresh) !== null;
+        const race = managedTeam && canTeamMemberBuzz(fresh.mechanic, fresh.game_snapshot, state, pid);
+        const author = participants.find((p) => p.id === who.uid && p.kind === "player" && p.team_id === pid);
+        if (managedTeam && !author) return undefined;
+        const buzz = isRecord(body.value) && body.value.buzz === true && Object.keys(body.value).length === 1;
+        const teamLotto = managedTeam && fresh.mechanic === "lotto";
+        if (race && !buzz) return undefined;
+        if (!race && recipient.captain_uid !== who.uid) {
+          if (!teamLotto || !validMemberClaim(parseLotto(snapshotContent(fresh.game_snapshot)), pid, state, fresh.screen_mode, now(), body.value)) return undefined;
+        }
+        const buzzAuthor = race && author ? `Нажал(а) ${author.name}` : null;
         // Шаг, где ответ можно менять (ночь «Мафии»: семья договаривается) — ведущий отметил `result.changeable`.
-        if (answersChangeable(fresh.state)) {
+        if (!race && !teamLotto && answersChangeable(fresh.state)) {
           const [r] = await tx<AnswerRow[]>`
-            insert into answers (session_id, step, pid, uid, value, submitted_at)
-            values (${session.id}, ${step as number}, ${pid}, ${who.uid}, ${value}, ${new Date(time)})
+            insert into answers (session_id, step, pid, uid, value, submitted_at, buzz_author)
+            values (${session.id}, ${step as number}, ${pid}, ${who.uid}, ${value}, ${new Date(time)}, ${buzzAuthor})
             -- Перезаписать может только текущий капитан участника (проверено выше): сменился капитан команды —
             -- новый капитан продолжает ход команды.
-            on conflict (session_id, step, pid) do update set value = excluded.value, submitted_at = excluded.submitted_at, uid = excluded.uid
-            returning step, pid, uid, value, submitted_at`;
+            on conflict (session_id, step, pid) do update set value = excluded.value, submitted_at = excluded.submitted_at, uid = excluded.uid, source = excluded.source,
+              hardware_event_id = null, hardware_binding_id = null, buzz_author = excluded.buzz_author
+            returning step, pid, uid, value, submitted_at, source, buzz_author`;
           return r;
         }
         // Ответ, оставшийся с прошлого показа этого же вопроса («Назад» и снова «Показать вопрос»,
@@ -1663,11 +1885,12 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
         // заблокировал бы ответ и дал бы максимум очков за «скорость».
         const staleBefore = new Date(state.startedAt ?? 0);
         const [r] = await tx<AnswerRow[]>`
-          insert into answers (session_id, step, pid, uid, value, submitted_at)
-          values (${session.id}, ${step as number}, ${pid}, ${who.uid}, ${value}, ${new Date(time)})
-          on conflict (session_id, step, pid) do update set uid = excluded.uid, value = excluded.value, submitted_at = excluded.submitted_at
+          insert into answers (session_id, step, pid, uid, value, submitted_at, buzz_author)
+          values (${session.id}, ${step as number}, ${pid}, ${who.uid}, ${value}, ${new Date(time)}, ${buzzAuthor})
+          on conflict (session_id, step, pid) do update set uid = excluded.uid, value = excluded.value, submitted_at = excluded.submitted_at,
+            source = excluded.source, hardware_event_id = null, hardware_binding_id = null, buzz_author = excluded.buzz_author
             where answers.submitted_at < ${staleBefore}
-          returning step, pid, uid, value, submitted_at`;
+          returning step, pid, uid, value, submitted_at, source, buzz_author`;
         return r;
       });
       // Повторное нажатие ничего не меняет (кроме шагов, где ответ можно менять).
@@ -1680,7 +1903,7 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       const hosted = await hostedSession(request, reply);
       if (!hosted) return reply;
       const rows = await sql<AnswerRow[]>`
-        select step, pid, uid, value, submitted_at, source from answers where session_id = ${hosted.row.id} and step = ${Number(request.params.step) || 0}`;
+        select step, pid, uid, value, submitted_at, source, buzz_author from answers where session_id = ${hosted.row.id} and step = ${Number(request.params.step) || 0}`;
       return rows.map(answerOf);
     });
 
@@ -1690,7 +1913,7 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       const session = await loadSession(request.params.id);
       if (!session) return fail(reply, 404, "not-found");
       const rows = await sql<AnswerRow[]>`
-        select step, pid, uid, value, submitted_at, source from answers
+        select step, pid, uid, value, submitted_at, source, buzz_author from answers
         where session_id = ${session.id} and step = ${Number(request.params.step) || 0} and pid = ${request.params.pid}`;
       const row = rows[0];
       if (!row) return fail(reply, 404, "not-found");
@@ -1704,7 +1927,12 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       const hosted = await hostedSession(request, reply);
       if (!hosted) return reply;
       const step = Number(request.params.step) || 0;
-      await sql`delete from answers where session_id = ${hosted.row.id} and step = ${step}`;
+      await sql.begin(async (tx) => {
+        await tx`select id from sessions where id = ${hosted.row.id} for update`;
+        await tx`delete from answers where session_id = ${hosted.row.id} and step = ${step}`;
+        await tx`delete from team_suggestions where session_id = ${hosted.row.id} and step = ${step}`;
+      });
+      hub.publish(`suggestions:${hosted.row.id}`, { step });
       hub.publish(`answers:${hosted.row.id}`, { type: "clear", step });
       return { ok: true };
     });
@@ -1829,7 +2057,7 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       };
       return stream(request, reply, `answers:${hosted.row.id}`, onStep, async () => {
         const rows = await sql<AnswerRow[]>`
-          select step, pid, uid, value, submitted_at, source from answers where session_id = ${hosted.row.id} and step = ${step}`;
+          select step, pid, uid, value, submitted_at, source, buzz_author from answers where session_id = ${hosted.row.id} and step = ${step}`;
         return { type: "snapshot", answers: rows.map(answerOf) };
       });
     });

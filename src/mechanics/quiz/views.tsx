@@ -464,6 +464,7 @@ export function QuizPlayerView({
   sending,
   onAnswer,
   personal,
+  suggestedText,
 }: PlayerViewProps<QuizContent, QuizAnswerValue>) {
   const q = currentQuestion(session, content);
   const [text, setText] = useState("");
@@ -471,6 +472,7 @@ export function QuizPlayerView({
   const left = secondsLeft(session.state, now);
 
   useEffect(() => setText(""), [q?.id]);
+  useEffect(() => { if (suggestedText) setText(suggestedText.text); }, [suggestedText]);
   const spinning = useDrawSpinning(session);
   // Монетка суперигры крутится на экране зала — телефон не выдаёт решение раньше.
   const coinNow = useServerNow(250, isSuperCoin(session));
@@ -647,7 +649,8 @@ export function QuizPlayerView({
   if (q.kind === "buzz" && (stage === "question" || stage === "reveal")) {
     const buzz = parseResult(session.state.result).buzz ?? EMPTY_BUZZ;
     const pressed = myAnswer !== null && myAnswer !== undefined && isBuzz(myAnswer.value);
-    const phone = buzzPhone(buzz, pid, pressed, open && role !== "member");
+    const mayPress = role !== "member" || session.teamFormation != null;
+    const phone = buzzPhone(buzz, pid, pressed, open && mayPress);
     const speakerId = buzz.winner ?? buzz.current;
     const speaker = speakerId ? (session.leaderboard[speakerId]?.name ?? null) : null;
     const target = settingsOf(content).raceTarget;
@@ -662,7 +665,7 @@ export function QuizPlayerView({
           </p>
         )}
         {noScreen && <h2 className="quiz-phone__question">{q.text || "Узнайте песню"}</h2>}
-        {role === "member" ? (
+        {!mayPress ? (
           <div className="buzz">
             <div className="buzz__plate" role="status">
               <strong>Кнопку жмёт капитан</strong>
@@ -672,6 +675,7 @@ export function QuizPlayerView({
         ) : (
           <BuzzButton state={phone.state} place={phone.place} speaker={speaker} sending={sending} onPress={() => onAnswer({ buzz: true })} />
         )}
+      {buzz.authors?.[pid] && <p className="muted small">{buzz.authors[pid]}</p>}
         {stage === "reveal" && (
           <p>
             Правильный ответ: <strong>{correctText(q) || "—"}</strong>

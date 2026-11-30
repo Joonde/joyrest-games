@@ -155,10 +155,10 @@ function saveMarks(key: string, marks: string[]): void {
  * ложную заявку не отправить. Собрали после названия — заявка ждёт и уходит с началом следующей песни (или в
  * «Последний шанс»). Без подсказки — отметки как есть, всё на слух. Пульт проверяет заявку честно (`honestClaim`): отмеченная, но ещё не звучавшая песня — заявка не засчитана.
  */
-export function LottoPlayerView({ session, content, pid, role, myAnswer, sending, onAnswer }: PlayerViewProps<LottoContent, { marks: string[] }>) {
+export function LottoPlayerView({ session, content, participant, pid, role, myAnswer, sending, onAnswer }: PlayerViewProps<LottoContent, { marks: string[] }>) {
   const card = useMemo(() => cardFor(content, pid), [content, pid]);
   const key = `${MARKS_KEY}.${storeScope(session)}.${pid}`;
-  const pendingKey = `${key}.claim`;
+  const pendingKey = session.teamFormation ? `${key}.claim.${participant.id}` : `${key}.claim`;
   const [marks, setMarks] = useState<string[]>(() => loadMarks(key));
   const [pending, setPending] = useState<number | null>(() => loadPending(pendingKey));
   const titles = useMemo(() => new Map(content.songs.map((s) => [s.id, s])), [content.songs]);
@@ -175,7 +175,7 @@ export function LottoPlayerView({ session, content, pid, role, myAnswer, sending
   const marked = new Set(marks);
   const split = splitMarks(marks, revealed);
   const claimed = myAnswer !== null && myAnswer !== undefined;
-  const captain = role !== "member";
+  const mayClaim = role !== "member" || session.teamFormation != null;
   const lastStep = step >= content.songs.length - 1;
   // Название открыто: показ названия, «Последний шанс» или награждение.
   const shown = stage === "reveal" || stage === "podium" || (stage === "question" && result.call > 0);
@@ -202,8 +202,8 @@ export function LottoPlayerView({ session, content, pid, role, myAnswer, sending
   // Отметил звучащую песню и ещё догадки — подсказываем, что оставить одну (иначе кнопка не загорится).
   const extraGuesses = guided && liveId !== null && split.pencil.includes(liveId) && split.pencil.length > 1 && isWin(card, new Set([...split.confirmed, liveId]), content.size, content.rule);
   const ready = isWin(card, new Set(counted), content.size, content.rule);
-  const canClaimNow = captain && stage === "question" && won < 0 && !claimed && !sending && ready;
-  const canQueue = captain && stage === "reveal" && won < 0 && !sending && ready && pending === null && !result.last.includes(pid);
+  const canClaimNow = mayClaim && stage === "question" && won < 0 && !claimed && !sending && ready;
+  const canQueue = mayClaim && stage === "reveal" && won < 0 && !sending && ready && pending === null && !result.last.includes(pid);
   // Подсказка: название открыто и песня есть на карточке — клетка светится.
   const nowId = guided && shown && stage !== "podium" && song && card.includes(song.id) ? song.id : null;
   const nowMarked = nowId !== null && marked.has(nowId);
@@ -239,13 +239,13 @@ export function LottoPlayerView({ session, content, pid, role, myAnswer, sending
       setPending(null);
       savePending(pendingKey, null);
     };
-    if (won >= 0 || step < pending || session.state.phase === "finished" || stage === "podium" || !captain) return drop();
+    if (won >= 0 || step < pending || session.state.phase === "finished" || stage === "podium" || !mayClaim) return drop();
     if (stage !== "question" || claimed || sending) return;
     if (step === pending && result.call === 0) return;
     drop();
     if (ready) onAnswer({ marks: counted });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pending, stage, step, result.call, won, claimed, sending, session.state.phase, captain, ready]);
+  }, [pending, stage, step, result.call, won, claimed, sending, session.state.phase, mayClaim, ready]);
 
   // Собрали — кнопка «Лото!» загорается и мигает, телефон коротко вибрирует (один раз за сборку).
   const lit = canClaimNow || canQueue;
@@ -287,7 +287,7 @@ export function LottoPlayerView({ session, content, pid, role, myAnswer, sending
   else if (stage === "reveal" && result.rejected.includes(pid)) status = "Не совпало: на карточке есть песни, которые ещё не звучали";
   else if (sending) status = "Отправляем заявку…";
   else if (claimed) status = result.call > 0 ? "Заявка у ведущего — проверит сейчас" : "Заявка у ведущего — проверим после песни";
-  else if (!captain) status = ready ? "Собрали! Скажите капитану — «Лото!» жмёт он" : "«Лото!» нажимает капитан команды";
+  else if (!mayClaim) status = ready ? "Собрали! Скажите капитану — «Лото!» жмёт он" : "«Лото!» нажимает капитан команды";
   else if (stage === "ready") status = "Ждём первую песню";
   else if (result.call > 0 && stage === "question") status = ready ? "Последний шанс! Собрали — жмите «Лото!» ↑" : "Последний шанс «Лото!» — у вас пока не собрано";
   else status = ready ? "Собрали! Жмите «Лото!» ↑" : `Отмечайте песни · ${RULE_TITLES[content.rule].toLowerCase()}`;
@@ -355,13 +355,13 @@ export function LottoPlayerView({ session, content, pid, role, myAnswer, sending
         </div>
       </LottoTicket>
       {card.length < cardCells(content) && <p className="error small">В игре мало песен для карточки — скажите ведущему.</p>}
-      {captain && won < 0 && (
+      {mayClaim && won < 0 && (
         <button type="button" className={lit ? "btn btn--block lotto-phone__claim is-ready" : "btn btn--block lotto-phone__claim"} disabled={!lit} onClick={claim}>
           Лото!
         </button>
       )}
       {guided && split.pencil.length > 0 && !shown && <p className="muted small lotto-phone__pencil">«?» — ваша догадка. Ведущий откроет название — проверим её сами.</p>}
-      {extraGuesses && captain && won < 0 && <p className="notice small">Отмечено несколько догадок «?». Оставьте только песню, которая звучит, — и «Лото!» загорится.</p>}
+      {extraGuesses && mayClaim && won < 0 && <p className="notice small">Отмечено несколько догадок «?». Оставьте только песню, которая звучит, — и «Лото!» загорится.</p>}
       <p aria-live="polite" className={won >= 0 || result.last.includes(pid) ? "quiz-phone__status success" : "quiz-phone__status muted"}>
         {status}
       </p>

@@ -20,6 +20,7 @@ function parseAnswer(value: unknown): Answer | null {
     value: d.value ?? null,
     submittedAt: typeof d.submittedAt === "number" ? d.submittedAt : null,
     source: d.source === "bluetooth" || d.source === "usb" ? d.source : "phone",
+    ...(typeof d.buzzAuthor === "string" ? { buzzAuthor: d.buzzAuthor } : {}),
   };
 }
 

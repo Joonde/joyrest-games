@@ -62,6 +62,8 @@ export interface PlayerViewProps<Content, AnswerValue> extends ViewProps<Content
   /** Ответ отправляется (нет связи — ждёт в очереди). */
   sending: boolean;
   onAnswer: (value: AnswerValue) => void;
+  /** Текст, который капитан выбрал из предложений команды. */
+  suggestedText?: { text: string };
   /**
    * Режим команд: свой ответ этого телефона (не за команду) на тот же шаг — один на шаг. Так капитан
    * просит подсказку, а участники голосуют («Помощь зала» в «Миллионе на кону»). В режиме solo — нет.

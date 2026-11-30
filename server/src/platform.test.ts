@@ -54,6 +54,13 @@ describe("переключатель слоя данных", () => {
   });
 });
 
+describe("командное лобби на основной версии", () => {
+  it("основное приложение включено по умолчанию с доступным переключателем, test использует свою настройку", () => {
+    expect(service("app-prod")).toMatch(/^ {6}TEAM_LOBBY: \$\{TEAM_LOBBY:-on\}$/m);
+    expect(service("app-test")).not.toContain("TEAM_LOBBY");
+  });
+});
+
 describe("картинки — файлы вне базы", () => {
   it("у каждого окружения своя папка", () => {
     expect(service("app-prod")).toContain("- /srv/joyrest/media/prod:/app/media");

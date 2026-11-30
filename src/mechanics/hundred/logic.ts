@@ -423,7 +423,7 @@ export function hundredBuzzSync(session: Session, answers: Answer[]): SessionCha
   const r = parseHundredResult(session.state.result);
   if (session.state.stage !== "question" || r.mode !== "face" || !r.armed) return null;
   const order = buzzOrder(answers, session.state.step).filter((p) => r.pair.includes(p));
-  const next = syncBuzz(r.buzz, order);
+  const next = syncBuzz(r.buzz, order, answers, session.state.step);
   return next ? { state: { result: write({ ...r, buzz: next }) } } : null;
 }
 

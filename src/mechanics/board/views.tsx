@@ -448,7 +448,8 @@ export function BoardPlayerView({ session, content, pid, role, myAnswer, sending
   const pressed = myAnswer !== null && myAnswer !== undefined && isBuzz(myAnswer.value);
   // В «Коте в мешке» отвечает только тот, кому отдали вопрос; кнопки ни у кого нет.
   const noBet = result.catStep && !result.bets[pid];
-  const phone = buzzPhone(result.buzz, pid, pressed, open && result.armed && role !== "member" && !noBet);
+  const mayPress = role !== "member" || (session.teamFormation != null && !result.catStep);
+  const phone = buzzPhone(result.buzz, pid, pressed, open && result.armed && mayPress && !noBet);
   const waiting = stage === "question" && !result.armed;
   const speakerId = result.buzz.winner ?? result.buzz.current;
   const speaker = speakerId ? (session.leaderboard[speakerId]?.name ?? null) : null;
@@ -458,6 +459,7 @@ export function BoardPlayerView({ session, content, pid, role, myAnswer, sending
       {title}
       {noScreen && <h2 className="quiz-phone__question">{cell.text || "Узнайте песню"}</h2>}
       {noScreen && phoneImage && <MediaImage key={phoneImage} className="quiz-phone__image" gameId={session.gameId} mediaId={phoneImage} variant="small" alt="" />}
+      {result.buzz.authors?.[pid] && <p className="muted small">{result.buzz.authors[pid]}</p>}
       {result.catStep && stage === "question" ? (
         <div className="buzz">
           <div className={myBet && !spinning ? "buzz__plate buzz__plate--glow" : "buzz__plate"} role="status">
@@ -467,14 +469,14 @@ export function BoardPlayerView({ session, content, pid, role, myAnswer, sending
             </span>
           </div>
         </div>
-      ) : waiting && role !== "member" ? (
+      ) : waiting && mayPress ? (
         <div className="buzz">
           <div className="buzz__plate" role="status">
             <strong>Слушайте вопрос</strong>
             <span>Кнопка включится, когда ведущий запустит отсчёт — нажатие раньше не засчитается</span>
           </div>
         </div>
-      ) : role === "member" ? (
+      ) : !mayPress ? (
         <div className="buzz">
           <div className="buzz__plate" role="status">
             <strong>Кнопку жмёт капитан</strong>

@@ -78,6 +78,8 @@ services:
       # Слой данных в браузере: Firebase, пока владелец не переключит основную версию на свой
       # сервер (settings.env, PR 9). Картинки игр — файлы в /srv/joyrest/media/prod.
       DATA_BACKEND: ${DATA_BACKEND:-firebase}
+      # Управляемое лобби доступно только при серверном слое данных. Прежний режим остаётся в форме запуска.
+      TEAM_LOBBY: ${TEAM_LOBBY:-on}
       MEDIA_DIR: /app/media
       # Сайт агентства (joy-rest.ru). По умолчанию ВЫКЛЮЧЕН: заглушка «скоро», /api/lead — 404.
       # Включает только владелец: sudo joyrest site on (settings.env). Индексация — тоже

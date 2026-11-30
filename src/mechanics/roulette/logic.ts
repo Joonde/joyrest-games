@@ -246,7 +246,16 @@ export function readyCount(choices: Record<string, ThemeChoice>, queue: readonly
  */
 export function teamCandidates(session: Session, participants: readonly Participant[]): string[] {
   const joined = [...scoringParticipants([...participants], "teams")].sort((a, b) => (a.joinedAt ?? 0) - (b.joinedAt ?? 0) || a.id.localeCompare(b.id)).map((p) => p.id);
-  return [...new Set([...joined, ...Object.keys(session.leaderboard)])];
+  const boardTeams = Object.entries(session.leaderboard).filter(([, entry]) => entry.kind === "team").map(([id]) => id);
+  return [...new Set([...joined, ...boardTeams])];
+}
+
+/** Сохраняем очередь сессии, чтобы неполный или запоздавший поток участников не менял состав колеса. */
+function orderedCandidates(session: Session, participants: readonly Participant[], previous: readonly string[]): string[] {
+  const candidates = teamCandidates(session, participants);
+  const present = new Set(candidates);
+  const kept = new Set(previous.filter((id) => present.has(id)));
+  return [...kept, ...candidates.filter((id) => !kept.has(id))];
 }
 
 export interface ThemesStatus {
@@ -271,7 +280,7 @@ export function sectorsOf(content: RouletteContent, choices: Record<string, Them
 }
 
 export function themesStatus(content: RouletteContent, session: Session, participants: readonly Participant[], choices: Record<string, ThemeChoice>, added: readonly string[]): ThemesStatus {
-  const all = teamCandidates(session, participants);
+  const all = orderedCandidates(session, participants, parseRouletteResult(session.state.result).queue);
   const queue = all.slice(0, MAX_TEAMS);
   const overflow = all.slice(MAX_TEAMS);
   const missing = queue.filter((pid) => !isReady(choices[pid]));
@@ -303,20 +312,9 @@ function themesResult(choices: Record<string, ThemeChoice>, added: readonly stri
   return { mode: "themes", changeable: true, choices, added: [...added], queue: [...queue] };
 }
 
-/**
- * Очередь шага выбора тем: записанная остаётся (кроме команд, которых нет ни в таблице, ни у этого пульта), новые
- * команды — в конец. Так два пульта с чуть разными списками команд не перезаписывают друг друга по кругу.
- */
-function themesQueue(session: Session, participants: readonly Participant[]): string[] {
-  const r = parseRouletteResult(session.state.result);
-  const candidates = teamCandidates(session, participants);
-  const kept = r.queue.filter((pid) => pid in session.leaderboard || candidates.includes(pid));
-  return [...kept, ...candidates.filter((pid) => !kept.includes(pid))].slice(0, MAX_TEAMS);
-}
-
 /** Запись шага выбора тем: выбор, темы ведущего, очередь и счётчик; отпечаток итогов — второй пульт не затрёт. */
 function themesChange(session: Session, participants: readonly Participant[], choices: Record<string, ThemeChoice>, added: readonly string[]): SessionChange {
-  const queue = themesQueue(session, participants);
+  const queue = orderedCandidates(session, participants, parseRouletteResult(session.state.result).queue).slice(0, MAX_TEAMS);
   return {
     state: { answered: readyCount(choices, queue), result: themesResult(choices, added, queue) },
     expect: { phase: "playing", step: 0, stage: "question", result: resultKey(session.state.result) },
@@ -418,9 +416,10 @@ export function backToThemes(session: Session, participants: readonly Participan
   const r = parseRouletteResult(session.state.result);
   if (phase !== "playing" || step !== 1 || stage !== "question" || r.mode !== "spin" || r.spin || r.turn?.n !== 1 || r.turn.extra) return null;
   if (Object.values(r.played).some((list) => list.length > 0)) return null;
+  const queue = orderedCandidates(session, participants, r.order).slice(0, MAX_TEAMS);
   return {
     change: {
-      state: { step: 0, stage: "question", startedAt: null, timeLimit: null, revealed: false, answered: readyCount(r.choices, r.order), result: themesResult(r.choices, r.added, teamCandidates(session, participants).slice(0, MAX_TEAMS)) },
+      state: { step: 0, stage: "question", startedAt: null, timeLimit: null, revealed: false, answered: readyCount(r.choices, queue), result: themesResult(r.choices, r.added, queue) },
       expect: { phase: "playing", step: 1, stage: "question", result: resultKey(session.state.result) },
     },
     clearAnswers: 1,
@@ -432,8 +431,8 @@ export function backToThemes(session: Session, participants: readonly Participan
  * убранные из таблицы команды из очереди выпадают.
  */
 export function queueWithLate(order: readonly string[], session: Session, participants: readonly Participant[]): string[] {
-  const kept = order.filter((pid) => pid in session.leaderboard);
-  const late = teamCandidates(session, participants).filter((pid) => !order.includes(pid) && pid in session.leaderboard);
+  const kept = order.filter((pid) => session.leaderboard[pid]?.kind === "team");
+  const late = teamCandidates(session, participants).filter((pid) => !order.includes(pid) && session.leaderboard[pid]?.kind === "team");
   return [...kept, ...late].slice(0, Math.max(MAX_TEAMS, kept.length));
 }
 

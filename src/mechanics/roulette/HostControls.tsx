@@ -8,7 +8,7 @@ import { resultKey } from "../../core/session";
 import type { Session, SessionChange } from "../../data/types";
 import type { HostControlsProps } from "../types";
 import { catalogThemes, MAX_TEAMS, themeById, type RouletteContent } from "./content";
-import { backToThemes, effectiveChoices, hostChoose, hostSetAdded, isReady, onThemes, openThemes, parseRouletteResult, planWheel, rouletteAction, syncThemes, themesNeeded, themesStatus } from "./logic";
+import { backToThemes, effectiveChoices, hostChoose, hostSetAdded, isReady, onThemes, openThemes, parseRouletteResult, planWheel, rouletteAction, syncThemes, teamCandidates, themesNeeded, themesStatus } from "./logic";
 
 const isConflict = (e: unknown) => typeof e === "object" && e !== null && "code" in e && (e as { code: unknown }).code === "failed-precondition";
 const pause = (ms: number) => new Promise<void>((done) => window.setTimeout(done, ms));
@@ -167,7 +167,7 @@ export function RouletteHostControls({ session, content, answers, participants, 
   }
 
   if (action === "openThemes") {
-    const teams = participants.filter((p) => p.kind === "team").length + Object.keys(session.leaderboard).filter((id) => !participants.some((p) => p.id === id)).length;
+    const teams = teamCandidates(session, participants).length;
     return (
       <div className="stack host-quiz">
         <p className="eyebrow">Рулетка судьбы</p>

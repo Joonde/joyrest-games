@@ -284,6 +284,34 @@ describe("рулетка: выбор тем (п. 3.1)", () => {
     expect(syncThemes(s, content, teams, [ans("a", { themes: ["music", "dance"], confirmed: true }, 10)])).toBeNull();
   });
 
+  it("новая команда не вытесняет восьмую при сборке колеса, даже если пришла в поток с более ранним временем", () => {
+    const original = Array.from({ length: 8 }, (_, i) => team("t" + i, i + 1));
+    const s = onThemes(original);
+    const late = team("late", 0);
+    const answers = original.map((p, i) => ans(p.id, { themes: ["music", i === 0 ? "cinema" : "dance"], confirmed: true }, i + 1));
+    const plan = planWheel(s, content, [late, ...original], answers);
+    expect(plan.ok).toBe(true);
+    expect(plan.status?.queue).toEqual(original.map((p) => p.id));
+    expect(plan.status?.overflow).toEqual([late.id]);
+  });
+
+  it("после расформирования выбор темы удалённой команды не попадает в колесо, ручная команда остаётся", () => {
+    const s = onThemes(teams);
+    delete s.leaderboard.b;
+    s.leaderboard.manual = { name: "Ручная команда", kind: "team", score: 0 };
+    s.leaderboard.solo = { name: "Гость прошлого блока", kind: "player", score: 30 };
+    const answers = [
+      ans("a", { themes: ["music", "dance"], confirmed: true }, 1),
+      ans("b", { themes: ["karaoke", "speed"], confirmed: true }, 2),
+      ans("c", { themes: ["dance", "cinema"], confirmed: true }, 3),
+      ans("manual", { themes: ["music", "cinema"], confirmed: true }, 4),
+    ];
+    const plan = planWheel(s, content, [teams[0]!, teams[2]!], answers);
+    expect(plan.ok).toBe(true);
+    expect(plan.status?.queue).toEqual(["a", "c", "manual"]);
+    expect(plan.status?.sectors).not.toContain("karaoke");
+  });
+
   it("счётчик «Ответили» и очередь на выборе тем — только первые 8 команд (Р-8)", () => {
     const nine = Array.from({ length: 9 }, (_, i) => team("t" + i, i));
     let s = onThemes(nine);

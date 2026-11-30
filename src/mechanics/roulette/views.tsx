@@ -17,8 +17,9 @@ const themeNames = (content: RouletteContent, ids: readonly string[]) => ids.map
 
 /** Команды на выборе тем: очередь, которую записал пульт (порядок входа, до восьми), потом остальные — «не в игре». */
 function teamsOf(session: Session, r: RouletteResult): { queue: string[]; extra: string[] } {
-  const queue = r.queue.length > 0 ? r.queue.filter((pid) => pid in session.leaderboard) : Object.keys(session.leaderboard).slice(0, MAX_TEAMS);
-  return { queue, extra: Object.keys(session.leaderboard).filter((pid) => !queue.includes(pid) && (r.queue.length >= MAX_TEAMS || queue.length >= MAX_TEAMS)) };
+  const boardTeams = Object.entries(session.leaderboard).filter(([, entry]) => entry.kind === "team").map(([id]) => id);
+  const queue = r.queue.length > 0 ? r.queue.filter((pid) => boardTeams.includes(pid)) : boardTeams.slice(0, MAX_TEAMS);
+  return { queue, extra: boardTeams.filter((pid) => !queue.includes(pid) && (r.queue.length >= MAX_TEAMS || queue.length >= MAX_TEAMS)) };
 }
 
 /** Команда сверх восьми — в эту игру не попадает (Р-8). */

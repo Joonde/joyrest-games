@@ -59,6 +59,17 @@ jobs:
             PLATFORM_URL=http://localhost:8080 nohup node build/server/main.js > /tmp/server.log 2>&1 &
           for i in $(seq 1 30); do curl -fsS http://localhost:8080/health && exit 0; sleep 1; done
           cat /tmp/server.log; exit 1
+      - name: Локальный HTTPS для входа гостей
+        run: |
+          mkdir -p /tmp/lobby-tls
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
+            -addext subjectAltName=IP:127.0.0.1 -keyout /tmp/lobby-tls/key.pem -out /tmp/lobby-tls/cert.pem
+          nohup node scripts/e2e/lobby-https.mjs /tmp/lobby-tls > /tmp/lobby-tls/proxy.log 2>&1 &
+          for i in $(seq 1 15); do
+            curl -fsS --cacert /tmp/lobby-tls/cert.pem https://127.0.0.1:8443/health && exit 0
+            sleep 1
+          done
+          cat /tmp/lobby-tls/proxy.log; exit 1
       - name: Браузер и демо-квиз
         run: |
           mkdir -p /tmp/e2e && cp scripts/e2e/team-lobby.mjs /tmp/e2e/
@@ -69,7 +80,8 @@ jobs:
         working-directory: /tmp/e2e
         run: node team-lobby.mjs
         env:
-          E2E_BASE: http://localhost:8080
+          E2E_BASE: https://127.0.0.1:8443
+          NODE_EXTRA_CA_CERTS: /tmp/lobby-tls/cert.pem
           E2E_SHOTS: /tmp/e2e/shots
           LOBBY_DEMO: /tmp/e2e/demo.json
           LOBBY_PHONES: ${{ github.event.inputs.phones || '50' }}

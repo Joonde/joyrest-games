@@ -14,7 +14,8 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { chromium } from "playwright";
 
-const BASE = (process.env.E2E_BASE ?? "http://localhost:8080").replace(/\/$/, "");
+const BASE = (process.env.E2E_BASE ?? "https://127.0.0.1:8443").replace(/\/$/, "");
+const localTls = new URL(BASE).origin === "https://127.0.0.1:8443";
 const ADMIN_EMAIL = (process.env.E2E_ADMIN_EMAIL ?? "").trim();
 const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? "";
 const HOST_EMAIL = "lobby-host@example.com";
@@ -104,13 +105,10 @@ async function shot(page, name) {
 let browser;
 const contexts = [];
 async function newPage(who, device = PHONE, token = null) {
-  const context = await browser.newContext(device);
+  const context = await browser.newContext({ ...device, ignoreHTTPSErrors: localTls });
   contexts.push(context);
   if (token) {
-    const u = new URL(BASE);
-    await context.addCookies([
-      u.protocol === "http:" ? { name: "__Host-jr_s", value: token, domain: u.hostname, path: "/", secure: true } : { name: "__Host-jr_s", value: token, url: BASE },
-    ]);
+    await context.addCookies([{ name: "__Host-jr_s", value: token, url: BASE, secure: true, httpOnly: true, sameSite: "Lax" }]);
   }
   const page = await context.newPage();
   page.on("pageerror", (error) => bad(`${who}: ошибка на странице — ${String(error.message).slice(0, 160)}`));
@@ -207,8 +205,19 @@ async function openHall(host, s, tag) {
   const pult = await newPage(`пульт ${tag}`, LAPTOP, host.token);
   await pult.goto(`${BASE}/host/${s.code}`);
   const screen = await newPage(`экран ${tag}`, LAPTOP);
+  const failed = [];
+  screen.on("response", (response) => {
+    const { pathname } = new URL(response.url());
+    if (response.status() >= 400 && pathname.startsWith("/api/")) failed.push(`${response.status()} ${pathname}`);
+  });
   await screen.goto(`${BASE}/screen/${s.code}`);
-  await screen.locator(".lobby-joined__count").waitFor({ timeout: WAIT });
+  try {
+    await screen.locator(".lobby-joined__count").waitFor({ timeout: WAIT });
+  } catch (cause) {
+    await shot(screen, `экран-не-открылся-${tag}`);
+    const title = await screen.locator("h1").first().textContent({ timeout: 1000 }).catch(() => null);
+    throw new Error(`Экран зала не показал лобби. ${[title, ...failed].filter(Boolean).join(" · ")}`, { cause });
+  }
   return { pult, screen };
 }
 

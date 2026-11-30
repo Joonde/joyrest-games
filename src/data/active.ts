@@ -99,6 +99,9 @@ export const answersRepo: AnswersRepository = server ? serverAnswersRepository :
 export const hardwareRepo: HardwareRepository | null = server ? serverHardwareRepository : null;
 /** Управляемое командное лобби — только свой сервер; у Firebase — только прежнее лобби. */
 export const teamLobbyRepo: TeamLobbyRepository | null = server ? serverTeamLobbyRepository : null;
+/** Сервер разрешил создание новых сессий с управляемым лобби. */
+export const teamLobbyAvailable = server && typeof document !== "undefined" &&
+  document.querySelector('meta[name="joyrest-team-lobby"]')?.getAttribute("content") === "on";
 export const resultsRepo: ResultsRepository = server ? serverResultsRepository : resultsRepository;
 export const clock: ClockService = server ? serverClock : firestoreClock;
 /** Быстрый канал (игровые комнаты) — только свой сервер; у Firebase — `unimplemented`. */

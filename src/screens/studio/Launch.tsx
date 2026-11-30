@@ -9,7 +9,7 @@ import {
   permissions,
   roomsAvailable,
   sessionsRepo,
-  teamLobbyRepo,
+  teamLobbyAvailable,
   useLoad,
   type Game,
   type PlayMode,
@@ -39,13 +39,6 @@ const SCREEN_MODES: Array<{ id: ScreenMode; title: string; hint: string }> = [
   { id: "none", title: "Без экрана", hint: "Вопросы на телефонах гостей, вы читаете вслух." },
 ];
 
-/**
- * Управляемое командное лобби — только свой сервер (у Firebase — прежнее, «отвечает капитан»). Пока телефон гостя
- * (часть 1в) прежний, выбор виден только при разработке на этом компьютере: гости в такую сессию не вошли бы. Сервер
- * отдельно принимает его только с TEAM_LOBBY=on или на test (`teamLobbyEnabled`).
- */
-const TEAM_LOBBY_UI = typeof location !== "undefined" && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-const MANAGED_TEAMS = teamLobbyRepo !== null && TEAM_LOBBY_UI;
 /** Где управляемое лобби не включается (ТЗ 11): «Олимп» — запрет владельца. */
 const NO_TEAM_LOBBY = new Set(["olymp"]);
 
@@ -54,7 +47,7 @@ const PLAY_MODES: Array<{ id: PlayMode; title: string; hint: string }> = [
   {
     id: "teams",
     title: "Команды",
-    hint: MANAGED_TEAMS ? "Команды собираются в лобби; что делает каждый — зависит от задания." : "Отвечает капитан, остальные видят вопрос.",
+    hint: teamLobbyAvailable ? "Команды собираются в лобби; что делает каждый — зависит от задания." : "Отвечает капитан, остальные видят вопрос.",
   },
 ];
 
@@ -235,7 +228,7 @@ function LaunchForm({ game, profile, blocks }: { game: Game; profile: UserProfil
   const [branding, setBranding] = useState<SessionBranding | null>(null);
   const [formation, setFormation] = useState<FormationChoice>(DEFAULT_FORMATION);
   const lobbyMechanic = !(blocks ?? [game]).some((g) => NO_TEAM_LOBBY.has(g.mechanic));
-  const managed = MANAGED_TEAMS && lobbyMechanic && playMode === "teams" && formation.mode !== "legacy";
+  const managed = teamLobbyAvailable && lobbyMechanic && playMode === "teams" && formation.mode !== "legacy";
   const pickBranding = useCallback((b: SessionBranding | null) => setBranding(b), []);
   const previewTheme = brandTheme(getTheme(themeId), branding);
   const [busy, setBusy] = useState(false);
@@ -327,7 +320,7 @@ function LaunchForm({ game, profile, blocks }: { game: Game; profile: UserProfil
             </label>
           ))}
         </fieldset>
-        {MANAGED_TEAMS && lobbyMechanic && playMode === "teams" && <TeamFormationPicker value={formation} onChange={setFormation} />}
+        {teamLobbyAvailable && lobbyMechanic && playMode === "teams" && <TeamFormationPicker value={formation} onChange={setFormation} />}
         {/* У самостоятельной игры («Олимп») свой вид — выбирать оформление не нужно. */}
         {!standalone && (
           <>

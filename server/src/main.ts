@@ -55,6 +55,7 @@ const bot = !lite && sql && leadToken
     })
   : null;
 
+const dataBackend = parseDataBackend(process.env.DATA_BACKEND);
 const app = buildApp({
   bot,
   version: process.env.APP_VERSION ?? "dev",
@@ -79,7 +80,7 @@ const app = buildApp({
   },
   // Слой данных в браузере: app-test — свой сервер, app-prod — Firebase до переключения
   // (CLAUDE.md, «Платформа на своём сервере»).
-  dataBackend: parseDataBackend(process.env.DATA_BACKEND),
+  dataBackend,
   edition,
   sql,
   mediaDir,
@@ -87,8 +88,8 @@ const app = buildApp({
   venues: { formsOpen: venueFormsOpen(process.env.VENUE_FORMS, siteHosts) },
   // Проверочная игра быстрого канала (тесты и нагрузка) — только на тестовой версии (ROOM_CHECK=on или адреса test.*).
   rooms: { check: roomCheckEnabled(process.env.ROOM_CHECK, siteHosts) },
-  // Управляемое командное лобби — только TEAM_LOBBY=on или на тестовой версии (адреса test.*), пока владелец не сказал «да».
-  live: { teamLobby: teamLobbyEnabled(process.env.TEAM_LOBBY, siteHosts) },
+  // Если платформа переключилась на Firebase, управляемое лобби закрыто и в форме, и в API.
+  live: { teamLobby: dataBackend === "server" && teamLobbyEnabled(process.env.TEAM_LOBBY, siteHosts) },
   checkDatabase: async () => {
     if (!sql) return false;
     await sql`select 1`;

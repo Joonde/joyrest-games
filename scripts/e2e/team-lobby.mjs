@@ -26,7 +26,7 @@ const SHOTS = process.env.E2E_SHOTS ?? "team-lobby-shots";
 const DEMO = JSON.parse(readFileSync(process.env.LOBBY_DEMO ?? "demo.json", "utf8"));
 const WAIT = 20_000;
 const CHECK = process.env.LOBBY_CHECK ?? "full";
-const MATRIX = process.env.LOBBY_MATRIX ? JSON.parse(readFileSync(process.env.LOBBY_MATRIX, "utf8")) : [];
+const MATRIX = CHECK === "matrix" && process.env.LOBBY_MATRIX ? JSON.parse(readFileSync(process.env.LOBBY_MATRIX, "utf8")) : [];
 const createdSessions = new Set();
 
 mkdirSync(SHOTS, { recursive: true });
@@ -580,6 +580,106 @@ async function matrixScenario(host) {
   }
 }
 
+async function rouletteTurnScenario(host) {
+  const setup = await newPage("Шаблон рулетки", PHONE, host.token);
+  await setup.goto(`${BASE}/studio/new?preview=roulette`);
+  await setup.getByRole("heading", { name: "Шаблон для проверки" }).waitFor({ timeout: WAIT });
+  await setup.getByLabel("Название", { exact: true }).fill("Рулетка · проверка " + randomUUID().slice(0, 8));
+  await setup.getByRole("button", { name: "Создать игру", exact: true }).click();
+  await setup.waitForURL(/\/studio\/games\/[^/?#]+$/, { timeout: WAIT });
+  const gameId = new URL(setup.url()).pathname.split("/").at(-1);
+  try {
+    await setup.getByRole("button", { name: "Предпросмотр игры", exact: true }).waitFor({ timeout: WAIT });
+    ok("прямая ссылка создала готовый шаблон на мобильной ширине");
+  } finally {
+    const removed = await api("DELETE", `/api/games/${gameId}`, host.cookie);
+    check(removed.status === 200, "тестовый шаблон убран", "не удалось удалить тестовый шаблон");
+  }
+  const demo = DEMO.content ?? DEMO;
+  const content = {
+    ...demo,
+    rounds: 2,
+    spinSeconds: 2,
+    themes: demo.themes.filter((theme) => theme.active).slice(0, 4).map((theme) => ({
+      ...theme, tasks: theme.tasks.slice(0, 2).map((task) => ({
+        ...task, kind: "task", active: true, adult: false, seconds: 30, points: 50,
+      })),
+    })),
+  };
+  const s = await createSession(host, "Рулетка — приёмка хода", { mode: "self", teamCount: 2, maxMembers: 3 }, "teams", "roulette", content);
+  const { pult, screen } = await openHall(host, s, "рулетка");
+  const [first, second, other] = await phones("Рулетка", 3, s.code);
+  await first.createTeam("Искры");
+  await first.waitState(/капитан/, "первый капитан");
+  await second.joinTeam("Искры");
+  await second.waitState(/Вы в команде/, "участник");
+  await other.createTeam("Кометы");
+  await other.waitState(/капитан/, "капитан Комет");
+  await first.page.getByLabel("Не хочу быть капитаном").check();
+  await pult.locator(".lob-warn").filter({ hasText: "Не хочу быть капитаном" }).waitFor({ timeout: WAIT });
+  await pult.locator(".lob-team__toggle").filter({ hasText: "Искры" }).click({ timeout: WAIT });
+  await pult.locator(".lob-team__members").getByRole("button", { name: /Рулетка02/ }).click({ timeout: WAIT });
+  await pult.getByRole("button", { name: /^Сделать капитаном/ }).click({ timeout: WAIT });
+  await second.waitState(/Вы капитан/, "роль перешла");
+  await pult.getByRole("button", { name: "Начать игру", exact: true }).last().click({ timeout: WAIT });
+  await pult.getByRole("button", { name: "Открыть выбор тем" }).click({ timeout: WAIT });
+  for (const [phone, offset] of [[second, 0], [other, 2]]) {
+    const picks = phone.page.locator(".fr-pick input");
+    await picks.nth(offset).check({ timeout: WAIT });
+    await picks.nth(offset + 1).check({ timeout: WAIT });
+    await phone.page.getByRole("button", { name: "Подтвердить", exact: true }).click({ timeout: WAIT });
+  }
+  await pult.getByRole("button", { name: "К колесу", exact: true }).click({ timeout: WAIT });
+  await screen.getByRole("img", { name: "Колесо с темами" }).waitFor({ timeout: WAIT });
+  check(await first.page.getByRole("button", { name: "Крутить", exact: true }).count() === 0, "участник без кнопки вращения");
+  check(await other.page.getByRole("button", { name: "Крутить", exact: true }).count() === 0, "чужая команда без кнопки вращения");
+  await second.page.getByRole("button", { name: "Крутить", exact: true }).click({ timeout: WAIT });
+  await screen.getByText("Колесо крутится…", { exact: true }).waitFor({ timeout: WAIT });
+  await screen.locator(".fr-task h2").waitFor({ timeout: WAIT });
+  await shot(screen, "рулетка-экран-задания");
+  await pult.getByRole("button", { name: "Старт", exact: true }).click({ timeout: WAIT });
+  await pult.getByRole("button", { name: "Пауза", exact: true }).click({ timeout: WAIT });
+  await screen.getByRole("timer", { name: "Пауза" }).waitFor({ timeout: WAIT });
+  await pult.getByRole("button", { name: "Продолжить", exact: true }).click({ timeout: WAIT });
+  await pult.getByRole("button", { name: "Засчитать", exact: true }).click({ timeout: WAIT });
+  await screen.getByText("Засчитано", { exact: true }).waitFor({ timeout: WAIT });
+  await pult.getByRole("button", { name: "Следующая команда", exact: true }).click({ timeout: WAIT });
+  await other.page.getByRole("button", { name: "Крутить", exact: true }).waitFor({ timeout: WAIT });
+  await pult.locator(".host-quiz").getByRole("button", { name: "Назад", exact: true }).click({ timeout: WAIT });
+  await screen.getByText("Засчитано", { exact: true }).waitFor({ timeout: WAIT });
+  await pult.locator(".host-quiz").getByRole("button", { name: "Назад", exact: true }).click({ timeout: WAIT });
+  await screen.getByRole("timer", { name: "Время на задание" }).waitFor({ timeout: WAIT });
+  await pult.getByRole("button", { name: "Засчитать", exact: true }).click({ timeout: WAIT });
+  await pult.getByRole("button", { name: "Следующая команда", exact: true }).click({ timeout: WAIT });
+  await pult.getByRole("button", { name: "Крутить за команду", exact: true }).click({ timeout: WAIT });
+  await pult.getByRole("button", { name: "Старт", exact: true }).click({ timeout: WAIT });
+  await pult.getByRole("button", { name: "Пропустить", exact: true }).click({ timeout: WAIT });
+  await pult.getByRole("button", { name: "Следующая команда", exact: true }).click({ timeout: WAIT });
+  await second.page.getByRole("button", { name: "Крутить", exact: true }).waitFor({ timeout: WAIT });
+  const teams = (await hostLobby(host, s)).teams;
+  for (const [bindingId, name] of [["flic-iskry", "Искры"], ["flic-comety", "Кометы"]]) {
+    const team = teams.find((item) => item.name.includes(name));
+    if (!team) throw new Error("Пульт потерял команду " + name + ". Видны " + teams.map((item) => item.name).join(", "));
+    const binding = await api("PUT", `/api/sessions/${s.id}/hardware-bindings/${bindingId}`, host.cookie, {
+      source: "bluetooth", hardwareId: bindingId, participantId: team.id, alias: "Жёлтая",
+    });
+    if (binding.status !== 200 || binding.data?.id !== bindingId) throw new Error("Не привязалась тестовая Flic");
+  }
+  const push = (bindingId, eventId) => api("POST", `/api/sessions/${s.id}/hardware-buzz`, host.cookie, { bindingId, eventId });
+  check((await push("flic-comety", "event-other")).data?.result === "rejected", "сервер отклоняет Flic другой команды");
+  check((await push("flic-iskry", "event-own")).data?.result === "sent", "сервер принимает Flic текущей команды");
+  await pult.getByText("Запуск с кнопки «Жёлтая»", { exact: true }).waitFor({ timeout: WAIT });
+  await pult.getByRole("button", { name: "Старт", exact: true }).click({ timeout: WAIT });
+  await pult.getByRole("button", { name: "Засчитать", exact: true }).click({ timeout: WAIT });
+  await pult.getByRole("button", { name: "Следующая команда", exact: true }).click({ timeout: WAIT });
+  await pult.getByRole("button", { name: "Крутить за команду", exact: true }).click({ timeout: WAIT });
+  await pult.getByRole("button", { name: "Старт", exact: true }).click({ timeout: WAIT });
+  await pult.getByRole("button", { name: "Пропустить", exact: true }).click({ timeout: WAIT });
+  await pult.getByRole("button", { name: "Наградить", exact: true }).click({ timeout: WAIT });
+  await pult.getByRole("button", { name: "Открыть следующее место", exact: true }).waitFor({ timeout: WAIT });
+  ok("смена капитана, колесо, отсчёт, двойное «Назад», два круга, Flic, ведущий и награждение");
+}
+
 // ---------------------------------------------------------------- запуск
 
 browser = await chromium.launch();
@@ -605,7 +705,9 @@ try {
     }
   }
   if (!host) throw new Error("ведущий не вошёл");
-  const scenarios = CHECK === "matrix"
+  const scenarios = CHECK === "roulette"
+    ? [["Рулетка — полный ход команды", rouletteTurnScenario]]
+    : CHECK === "matrix"
     ? [["Командные действия", interactionScenario], ["Лото", lottoScenario], ["Матрица механик", matrixScenario]]
     : CHECK === "interactions"
       ? [["Командные действия", interactionScenario], ["Лото", lottoScenario]]
@@ -632,7 +734,9 @@ try {
 say(`\nИтог: ${problems.length === 0 ? "✅ всё прошло" : `❌ проблем: ${problems.length}`}`);
 writeFileSync(join(SHOTS, "report.json"), JSON.stringify({ base: BASE, phones: PHONES, at: new Date().toISOString(), ok: problems.length === 0, problems, report }, null, 2));
 if (process.env.GITHUB_ACTIONS === "true") {
-  const text = [`${problems.length ? "❌" : "✅"} Командное лобби · ${CHECK === "full" ? `${PHONES} телефонов` : "действия и матрица"}`, ...problems.slice(0, 20).map((p) => `• ${p}`)].join("\n");
-  console.log(`::${problems.length ? "error" : "notice"} title=Командное лобби::${text.replace(/%/g, "%25").replace(/\n/g, "%0A")}`);
+  const title = CHECK === "roulette" ? "Рулетка судьбы" : "Командное лобби";
+  const scenario = CHECK === "roulette" ? "два круга" : CHECK === "full" ? `${PHONES} телефонов` : "действия и матрица";
+  const text = [`${problems.length ? "❌" : "✅"} ${title} · ${scenario}`, ...problems.slice(0, 20).map((p) => `• ${p}`)].join("\n");
+  console.log(`::${problems.length ? "error" : "notice"} title=${title}::${text.replace(/%/g, "%25").replace(/\n/g, "%0A")}`);
 }
 process.exit(problems.length ? 1 : 0);

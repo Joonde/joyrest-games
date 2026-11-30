@@ -459,7 +459,7 @@ export function HundredPlayerView({ session, content, pid, role, myAnswer, sendi
   const pairNames = r.pair.map((p) => nameOf(session, p)).filter(Boolean);
   const pressed = myAnswer !== null && myAnswer !== undefined && isBuzz(myAnswer.value);
   let body: ReactNode;
-  if (r.mode === "face" && inPair && role !== "member") {
+  if (r.mode === "face" && inPair && (role !== "member" || session.teamFormation != null)) {
     const phone = buzzPhone(r.buzz, pid, pressed, open && r.armed);
     body = !r.armed ? (
       <div className="buzz__plate" role="status">
@@ -513,6 +513,7 @@ export function HundredPlayerView({ session, content, pid, role, myAnswer, sendi
     <div className="quiz-phone quiz-phone--center">
       {title}
       <h2 className="quiz-phone__question">{question.text}</h2>
+      {r.mode === "face" && r.buzz.authors?.[pid] && <p className="muted small">{r.buzz.authors[pid]}</p>}
       {body}
       {board}
       {scoreLine}

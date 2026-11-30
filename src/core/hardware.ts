@@ -44,3 +44,9 @@ export function canHardwareBuzz(mechanic: string | null, snapshot: unknown, stat
   }
   return false;
 }
+
+/** На «Коте в мешке» и аукционе право ответа остаётся у назначенного участника. */
+export function canTeamMemberBuzz(mechanic: string | null, snapshot: unknown, state: SessionState, teamId: string): boolean {
+  if (mechanic === "board" && record(state.result).catStep === true) return false;
+  return canHardwareBuzz(mechanic, snapshot, state, teamId);
+}

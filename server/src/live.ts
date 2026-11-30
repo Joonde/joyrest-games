@@ -27,7 +27,7 @@ import { WindowLimiter } from "./lead";
 import { randomBytes } from "node:crypto";
 import { isOnline } from "../../src/core/presence";
 import { actorOf, apiGuard, deviceCookie, identityOf, tokenHash, type Identity } from "./auth";
-import { canHardwareBuzz, type HardwareSource } from "../../src/core/hardware";
+import { canHardwareBuzz, canTeamMemberBuzz, type HardwareSource } from "../../src/core/hardware";
 import { survivalEventFor, survivalSessionFor } from "./survivalPrivacy";
 import { PARTICIPANT_COLUMNS, participantOf, type ParticipantRow } from "./participantRows";
 import { createTeamLobby, NO_TEAM_LOBBY } from "./teamLobby";
@@ -515,6 +515,7 @@ interface AnswerRow {
   submitted_at: Date | null;
   /** Телефон по умолчанию; физический источник появляется из миграции 0049. */
   source?: "phone" | HardwareSource;
+  buzz_author?: string | null;
 }
 
 function answerOf(row: AnswerRow) {
@@ -526,6 +527,7 @@ function answerOf(row: AnswerRow) {
     value: row.value ?? null,
     submittedAt: row.submitted_at ? row.submitted_at.getTime() : null,
     source: row.source ?? "phone",
+    ...(row.buzz_author ? { buzzAuthor: row.buzz_author } : {}),
   };
 }
 
@@ -1642,8 +1644,8 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       let outcome: BuzzOutcome;
       try {
         outcome = await sql.begin<BuzzOutcome>(async (tx) => {
-          const [fresh] = await tx<{ state: unknown; mechanic: string | null; game_snapshot: unknown }[]>`
-            select state, mechanic, game_snapshot from sessions where id = ${hosted.row.id} for share`;
+          const [fresh] = await tx<{ state: unknown; mechanic: string | null; game_snapshot: unknown; play_mode: string; team_formation: unknown }[]>`
+            select state, mechanic, game_snapshot, play_mode, team_formation from sessions where id = ${hosted.row.id} for share`;
           if (!fresh) return { status: "rejected" };
           const [binding] = await tx<(HardwareBindingRow & { captain_uid: string })[]>`
             select ${tx(HARDWARE_COLUMNS.map((column) => `b.${column}`))}, p.captain_uid
@@ -1660,14 +1662,14 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
           const step = state.step;
           const staleBefore = new Date(state.startedAt ?? 0);
           const [answer] = await tx<AnswerRow[]>`
-            insert into answers (session_id, step, pid, uid, value, submitted_at, source, hardware_event_id, hardware_binding_id)
+            insert into answers (session_id, step, pid, uid, value, submitted_at, source, hardware_event_id, hardware_binding_id, buzz_author)
             values (${hosted.row.id}, ${step}, ${binding.participant_id}, ${binding.captain_uid}, ${tx.json({ buzz: true })},
-              ${new Date(time)}, ${binding.source}, ${eventId}, ${binding.id})
+              ${new Date(time)}, ${binding.source}, ${eventId}, ${binding.id}, ${lobby.formationOf(fresh) ? binding.alias : null})
             on conflict (session_id, step, pid) do update set uid = excluded.uid, value = excluded.value,
               submitted_at = excluded.submitted_at, source = excluded.source,
-              hardware_event_id = excluded.hardware_event_id, hardware_binding_id = excluded.hardware_binding_id
+              hardware_event_id = excluded.hardware_event_id, hardware_binding_id = excluded.hardware_binding_id, buzz_author = excluded.buzz_author
             where answers.submitted_at < ${staleBefore}
-            returning step, pid, uid, value, submitted_at, source`;
+            returning step, pid, uid, value, submitted_at, source, buzz_author`;
           return answer ? { status: "sent", answer } : { status: "rejected" };
         });
       } catch (error) {
@@ -1696,27 +1698,39 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       // Только на текущий открытый вопрос и пока не вышло время — по часам сервера.
       const time = now();
       if (!permissions.canSubmitAnswer(normalizeState(session.state), step as number, time)) return { result: "rejected" };
-      // Отвечает сам игрок или капитан своей команды.
-      const participant = await loadParticipant(session.id, pid);
-      if (!participant || participant.captain_uid !== who.uid) return { result: "rejected" };
       const value = sql.json((body.value ?? null) as never);
       // Проверка шага и запись — под блокировкой строки сессии (for share): пока пульт пишет
       // «Показать ответ» (for update), ответ ждёт и потом видит уже закрытый вопрос — принятых,
       // но не посчитанных ответов не бывает.
       const row = await sql.begin(async (tx) => {
-        const [fresh] = await tx<{ state: unknown }[]>`select state from sessions where id = ${session.id} for share`;
+        if (lobby.formationOf(session)) await tx`select pg_advisory_xact_lock(hashtext(${`teams:${session.id}`}::text))`;
+        const [fresh] = await tx<SessionRow[]>`
+          select ${tx(SESSION_COLUMNS)} from sessions where id = ${session.id} for share`;
         if (!fresh) return undefined;
         const state = normalizeState(fresh.state);
         if (!permissions.canSubmitAnswer(state, step as number, now())) return undefined;
+        const participants = await tx<Pick<ParticipantRow, "id" | "kind" | "team_id" | "captain_uid" | "name">[]>`
+          select id, kind, team_id, captain_uid, name from participants
+          where session_id = ${session.id} and id in (${pid}, ${who.uid}) order by id for share`;
+        const recipient = participants.find((p) => p.id === pid);
+        if (!recipient) return undefined;
+        const managedTeam = recipient.kind === "team" && lobby.formationOf(fresh) !== null;
+        const race = managedTeam && canTeamMemberBuzz(fresh.mechanic, fresh.game_snapshot, state, pid);
+        const author = participants.find((p) => p.id === who.uid && p.kind === "player" && p.team_id === pid);
+        if (managedTeam && !author) return undefined;
+        const buzz = isRecord(body.value) && body.value.buzz === true && Object.keys(body.value).length === 1;
+        if (race ? !buzz : recipient.captain_uid !== who.uid) return undefined;
+        const buzzAuthor = race && author ? `Нажал(а) ${author.name}` : null;
         // Шаг, где ответ можно менять (ночь «Мафии»: семья договаривается) — ведущий отметил `result.changeable`.
-        if (answersChangeable(fresh.state)) {
+        if (!race && answersChangeable(fresh.state)) {
           const [r] = await tx<AnswerRow[]>`
-            insert into answers (session_id, step, pid, uid, value, submitted_at)
-            values (${session.id}, ${step as number}, ${pid}, ${who.uid}, ${value}, ${new Date(time)})
+            insert into answers (session_id, step, pid, uid, value, submitted_at, buzz_author)
+            values (${session.id}, ${step as number}, ${pid}, ${who.uid}, ${value}, ${new Date(time)}, ${buzzAuthor})
             -- Перезаписать может только текущий капитан участника (проверено выше): сменился капитан команды —
             -- новый капитан продолжает ход команды.
-            on conflict (session_id, step, pid) do update set value = excluded.value, submitted_at = excluded.submitted_at, uid = excluded.uid
-            returning step, pid, uid, value, submitted_at`;
+            on conflict (session_id, step, pid) do update set value = excluded.value, submitted_at = excluded.submitted_at, uid = excluded.uid, source = excluded.source,
+              hardware_event_id = null, hardware_binding_id = null, buzz_author = excluded.buzz_author
+            returning step, pid, uid, value, submitted_at, source, buzz_author`;
           return r;
         }
         // Ответ, оставшийся с прошлого показа этого же вопроса («Назад» и снова «Показать вопрос»,
@@ -1724,11 +1738,12 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
         // заблокировал бы ответ и дал бы максимум очков за «скорость».
         const staleBefore = new Date(state.startedAt ?? 0);
         const [r] = await tx<AnswerRow[]>`
-          insert into answers (session_id, step, pid, uid, value, submitted_at)
-          values (${session.id}, ${step as number}, ${pid}, ${who.uid}, ${value}, ${new Date(time)})
-          on conflict (session_id, step, pid) do update set uid = excluded.uid, value = excluded.value, submitted_at = excluded.submitted_at
+          insert into answers (session_id, step, pid, uid, value, submitted_at, buzz_author)
+          values (${session.id}, ${step as number}, ${pid}, ${who.uid}, ${value}, ${new Date(time)}, ${buzzAuthor})
+          on conflict (session_id, step, pid) do update set uid = excluded.uid, value = excluded.value, submitted_at = excluded.submitted_at,
+            source = excluded.source, hardware_event_id = null, hardware_binding_id = null, buzz_author = excluded.buzz_author
             where answers.submitted_at < ${staleBefore}
-          returning step, pid, uid, value, submitted_at`;
+          returning step, pid, uid, value, submitted_at, source, buzz_author`;
         return r;
       });
       // Повторное нажатие ничего не меняет (кроме шагов, где ответ можно менять).
@@ -1741,7 +1756,7 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       const hosted = await hostedSession(request, reply);
       if (!hosted) return reply;
       const rows = await sql<AnswerRow[]>`
-        select step, pid, uid, value, submitted_at, source from answers where session_id = ${hosted.row.id} and step = ${Number(request.params.step) || 0}`;
+        select step, pid, uid, value, submitted_at, source, buzz_author from answers where session_id = ${hosted.row.id} and step = ${Number(request.params.step) || 0}`;
       return rows.map(answerOf);
     });
 
@@ -1751,7 +1766,7 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       const session = await loadSession(request.params.id);
       if (!session) return fail(reply, 404, "not-found");
       const rows = await sql<AnswerRow[]>`
-        select step, pid, uid, value, submitted_at, source from answers
+        select step, pid, uid, value, submitted_at, source, buzz_author from answers
         where session_id = ${session.id} and step = ${Number(request.params.step) || 0} and pid = ${request.params.pid}`;
       const row = rows[0];
       if (!row) return fail(reply, 404, "not-found");
@@ -1890,7 +1905,7 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       };
       return stream(request, reply, `answers:${hosted.row.id}`, onStep, async () => {
         const rows = await sql<AnswerRow[]>`
-          select step, pid, uid, value, submitted_at, source from answers where session_id = ${hosted.row.id} and step = ${step}`;
+          select step, pid, uid, value, submitted_at, source, buzz_author from answers where session_id = ${hosted.row.id} and step = ${step}`;
         return { type: "snapshot", answers: rows.map(answerOf) };
       });
     });

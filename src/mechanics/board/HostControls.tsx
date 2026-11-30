@@ -313,6 +313,7 @@ export function BoardHostControls({ session, content, answers, participants, con
                 <li key={pid}>
                   <span className="buzz-queue__name">
                     <NameText name={nameOf(pid)} />
+                    {result.buzz.authors?.[pid] && <> · {result.buzz.authors[pid]}</>}
                   </span>
                   <span className="buzz-queue__state">{bet}</span>
                 </li>

@@ -629,6 +629,8 @@ export interface Answer {
   submittedAt: number | null;
   /** Источник ответа: телефон или физическая кнопка (у старых записей — phone). */
   source?: AnswerSource;
+  /** Подпись принятого нажатия в управляемом лобби. */
+  buzzAuthor?: string;
 }
 
 export interface NewSessionOptions {

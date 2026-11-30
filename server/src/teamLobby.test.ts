@@ -46,7 +46,7 @@ describe.skipIf(!url)("командное лобби на PostgreSQL", () => {
     const raw = res.headers["set-cookie"];
     return (Array.isArray(raw) ? String(raw[0]) : String(raw ?? "")).split(";")[0] ?? "";
   };
-  const call = (method: "GET" | "POST" | "DELETE", path: string, cookie: string, payload?: object) =>
+  const call = (method: "GET" | "POST" | "PUT" | "DELETE", path: string, cookie: string, payload?: object) =>
     app.inject({
       method,
       url: path,
@@ -106,6 +106,39 @@ describe.skipIf(!url)("командное лобби на PostgreSQL", () => {
     await sql.end();
     await admin.unsafe(`drop schema if exists ${SCHEMA} cascade`);
     await admin.end();
+  });
+
+  it("гонка в управляемом лобби: нажатия члена команды и физической кнопки занимают один слот", async () => {
+    await newSession("buzz1", { mode: "self", teamCount: 2, maxMembers: 4 });
+    const [captain, member, outsider] = await guests("buzz1", 3);
+    await call("POST", "/api/sessions/buzz1/teams", captain!.cookie, { id: "fox", name: "Лисы" });
+    await call("POST", `/api/sessions/buzz1/participants/${member!.uid}/join`, member!.cookie, { name: "Игрок", teamId: "fox" });
+    await sql`update sessions set game_snapshot = ${sql.json({ content: { questions: [{ kind: "buzz" }, { kind: "choice" }, { kind: "buzz" }] } })} where id = 'buzz1'`;
+    const submit = (cookie: string, value: object, step = 0) =>
+      call("POST", "/api/sessions/buzz1/answers", cookie, { step, pid: "fox", value });
+    const open = (step: number) => call("POST", "/api/sessions/buzz1/apply", host, {
+      state: { phase: "playing", stage: "question", startedAt: "server", step, result: { changeable: true } },
+    });
+    await open(0);
+    expect((await submit(outsider!.cookie, { buzz: true })).json()).toEqual({ result: "rejected" });
+    expect((await submit(member!.cookie, { buzz: true, bet: 50 })).json()).toEqual({ result: "rejected" });
+    expect((await submit(member!.cookie, { buzz: true })).json()).toEqual({ result: "sent" });
+    expect((await submit(captain!.cookie, { buzz: true })).json()).toEqual({ result: "rejected" });
+    expect((await call("GET", "/api/sessions/buzz1/answers/0", host)).json()).toMatchObject([{ pid: "fox", uid: member!.uid, buzzAuthor: "Нажал(а) Игрок" }]);
+    await open(1);
+    expect((await submit(member!.cookie, { choice: 0 }, 1)).json()).toEqual({ result: "rejected" });
+    expect((await submit(captain!.cookie, { choice: 0 }, 1)).json()).toEqual({ result: "sent" });
+    const bound = await call("PUT", "/api/sessions/buzz1/hardware-bindings/key", host, {
+      participantId: "fox", source: "usb", hardwareId: "key", alias: "Кнопка 1",
+    });
+    expect(bound.statusCode, bound.body).toBe(200);
+    await open(2);
+    const both = await Promise.all([
+      submit(member!.cookie, { buzz: true }, 2),
+      call("POST", "/api/sessions/buzz1/hardware-buzz", host, { bindingId: "key", eventId: "try-1" }),
+    ]);
+    expect(both.map((r) => r.json().result).sort()).toEqual(["rejected", "sent"]);
+    expect((await call("GET", "/api/sessions/buzz1/answers/2", host)).json()).toHaveLength(1);
   });
 
   it("настройки при запуске: только режим команд, 1–20 команд, 2–10 мест, не больше 100 мест; «Случайные капитаны» — позже", async () => {

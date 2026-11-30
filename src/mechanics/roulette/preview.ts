@@ -1,7 +1,9 @@
-// Предпросмотр в конструкторе (этап 1): выбор тем капитанами и сборка колеса. Вращение и задания добавятся вместе с ними.
+// Предпросмотр в конструкторе: выбор тем, ходы команд и награждение.
 import type { PreviewDriver } from "../preview";
 import { catalogThemes, type RouletteContent } from "./content";
-import { openThemes, planWheel, rouletteAction, syncThemes, themesNeeded } from "./logic";
+import { openThemes, parseRouletteResult, planWheel, rouletteAction, syncThemes, themesNeeded } from "./logic";
+import { answerSeed } from "./spin";
+import { judgeTurn, nextTurn, openSpunTask, spinAnswer, startSpin, startTurnTask } from "./turn";
 
 export const roulettePreview: PreviewDriver<RouletteContent> = ({ session, content, participants, answers }) => {
   const name = (pid: string) => session.leaderboard[pid]?.name ?? "Команда";
@@ -23,7 +25,25 @@ export const roulettePreview: PreviewDriver<RouletteContent> = ({ session, conte
       const plan = planWheel(session, content, participants, answers);
       return plan.ok ? { label: "Пульт: «К колесу» — колесо собрано", change: plan.change } : null;
     }
-    default:
+    case "spin": {
+      const r = parseRouletteResult(session.state.result);
+      if (!r.turn) return null;
+      const answer = spinAnswer(session, answers);
+      return answer
+        ? { label: "Экран: колесо крутится", change: startSpin(session, content, answerSeed(answer)) }
+        : { label: "Капитан «" + name(r.turn.team) + "» запускает колесо", answers: [{ pid: r.turn.team, value: { spin: true } }] };
+    }
+    default: {
+      const r = parseRouletteResult(session.state.result);
+      if (session.state.stage === "podium") return null;
+      if (r.mode === "spinning") return { label: "Экран: выпало задание", change: openSpunTask(session) };
+      if (r.mode === "task" && session.state.stage === "ready") return { label: "Пульт: «Старт»", change: startTurnTask(session, content) };
+      if (r.mode === "task") return { label: "Пульт: «Засчитать»", change: judgeTurn(session, content, "accepted", answers) };
+      if (r.mode === "judged") {
+        const change = nextTurn(session, content, participants);
+        return change ? { label: change.state?.stage === "podium" ? "Пульт: «Наградить»" : "Пульт: следующий ход", change } : null;
+      }
       return null;
+    }
   }
 };

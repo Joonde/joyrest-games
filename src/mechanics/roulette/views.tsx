@@ -1,12 +1,15 @@
-// «Рулетка судьбы»: экран зала и телефоны. Этап 1 — выбор тем и собранное колесо (список секторов и очередь);
-// колесо, вращение и задания — следующие этапы (паспорт, п. 5).
+// «Рулетка судьбы»: экран зала и телефоны.
 import { useEffect, useState } from "react";
+import { useServerNow } from "../../components/live/useServerNow";
 import { NameText } from "../../components/NameText";
 import { pointsLabel } from "../../core/results";
+import { secondsLeft } from "../../core/session";
 import type { Session } from "../../data/types";
 import type { PlayerViewProps, ViewProps } from "../types";
-import { catalogThemes, MAX_TEAMS, sectorLabel, themeById, type RouletteContent } from "./content";
+import { catalogThemes, MAX_TEAMS, RARITY_TITLES, sectorLabel, themeById, type RouletteContent, type RouletteTask } from "./content";
 import { isReady, parseRouletteResult, parseThemesAnswer, themesNeeded, type RouletteResult, type ThemesAnswer } from "./logic";
+import { wheelRotation } from "./spin";
+import { currentTask } from "./turn";
 import "./roulette.css";
 
 export type RouletteAnswerValue = ThemesAnswer | { spin: true };
@@ -27,19 +30,57 @@ function outOfQueue(session: Session, r: RouletteResult, pid: string): boolean {
   return teamsOf(session, r).extra.includes(pid);
 }
 
+const SECTOR_COLORS = ["#842844", "#3f5688", "#176173", "#795718", "#853e25", "#3d654e"];
+
+function wheelPoint(angle: number, radius: number): [number, number] {
+  const rad = angle * Math.PI / 180;
+  return [50 + radius * Math.sin(rad), 50 - radius * Math.cos(rad)];
+}
+
+function Wheel({ session, content, r }: { session: Session; content: RouletteContent; r: RouletteResult }) {
+  const reduceMotion = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const now = useServerNow(32, r.mode === "spinning" && !reduceMotion);
+  const count = r.sectors.length;
+  const span = 360 / Math.max(count, 1);
+  const angle = r.spin && r.mode === "spinning" && session.state.startedAt !== null && !reduceMotion
+    ? wheelRotation(r.spin, now - session.state.startedAt) : 0;
+  return (
+    <svg className="fr-wheel" viewBox="0 0 100 104" role="img" aria-label="Колесо с темами">
+      <circle cx="50" cy="50" r="48" className="fr-wheel__rim" />
+      <g transform={`rotate(${angle} 50 50)`}>
+        {r.sectors.map((id, index) => {
+          const theme = themeById(content, id);
+          const title = theme ? sectorLabel(theme) : "—";
+          const start = index * span;
+          const middle = start + span / 2;
+          const [sx, sy] = wheelPoint(start, 45);
+          const [ex, ey] = wheelPoint(start + span, 45);
+          const [tx, ty] = wheelPoint(middle, 32);
+          const color = SECTOR_COLORS[index === count - 1 && count % SECTOR_COLORS.length === 1 && count > 1 ? 1 : index % SECTOR_COLORS.length];
+          const size = count >= 12 ? 2.45 : count >= 8 ? 2.9 : 3.8;
+          return (
+            <g key={id}>
+              <title>{title}</title>
+              {count === 1 ? <circle cx="50" cy="50" r="45" fill={color} /> : (
+                <path d={`M50 50 L${sx} ${sy} A45 45 0 ${span > 180 ? 1 : 0} 1 ${ex} ${ey} Z`} fill={color} stroke="#e8bd7d" strokeWidth=".2" />
+              )}
+              <text x={tx} y={ty} transform={`rotate(${middle > 90 && middle < 270 ? middle + 180 : middle} ${tx} ${ty})`}
+                textAnchor="middle" dominantBaseline="central" fontSize={size} textLength={title.length * size * 0.6 > 23 ? 23 : undefined} lengthAdjust="spacingAndGlyphs" fill="#fff6e3">{title}</text>
+            </g>
+          );
+        })}
+      </g>
+      <circle cx="50" cy="50" r="9" className="fr-wheel__hub" />
+      <text x="50" y="51" textAnchor="middle" dominantBaseline="central" className="fr-wheel__brand">JR</text>
+      <path d="M45 0 H55 L50 12 Z" className="fr-wheel__pointer" />
+    </svg>
+  );
+}
+
 function Wheelplan({ session, content, r }: { session: Session; content: RouletteContent; r: RouletteResult }) {
   return (
     <div className="fr-plan">
-      <ol className="fr-plan__sectors" aria-label="Темы колеса">
-        {r.sectors.map((id, i) => {
-          const th = themeById(content, id);
-          return (
-            <li key={id} className={"fr-sector fr-sector--" + (i % 6)}>
-              {th ? sectorLabel(th) : "—"}
-            </li>
-          );
-        })}
-      </ol>
+      <Wheel session={session} content={content} r={r} />
       <p className="fr-plan__turn">
         Крутит: <strong><NameText name={nameOf(session, r.turn?.team)} /></strong>
       </p>
@@ -51,6 +92,29 @@ function Wheelplan({ session, content, r }: { session: Session; content: Roulett
         ))}
       </ol>
     </div>
+  );
+}
+
+function TaskCard({ session, task, r }: { session: Session; task: RouletteTask; r: RouletteResult }) {
+  const now = useServerNow(250, r.mode === "task" && session.state.stage === "question" && task.seconds > 0);
+  const seconds = r.pause ? Math.ceil(r.pause.leftMs / 1000)
+    : r.mode === "task" && session.state.stage === "question" ? secondsLeft(session.state, now)
+    : r.mode === "task" ? task.seconds || null : null;
+  const result = r.judged?.decision;
+  return (
+    <article className="fr-task">
+      <p>{RARITY_TITLES[task.rarity]} · {pointsLabel(task.points)}</p>
+      <h2>{task.title}</h2>
+      <p className="fr-task__text">{task.text}</p>
+      {(task.kind === "choice" || task.kind === "speed") && task.options.length > 0 && (
+        <ol className="fr-task__options">{task.options.map((option, i) => <li key={i}>{option}</li>)}</ol>
+      )}
+      {task.alt && <p>Замена: {task.alt}</p>}
+      {seconds !== null && <p className="fr-task__time" role="timer" aria-label={r.pause ? "Пауза" : "Время на задание"}>
+        {r.pause ? "Пауза · " : ""}{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+      </p>}
+      {result && <p>{result === "accepted" ? "Засчитано" : result === "rejected" ? "Не засчитано" : "Ход пропущен"}</p>}
+    </article>
   );
 }
 
@@ -90,11 +154,21 @@ export function RouletteScreenView({ session, content }: ViewProps<RouletteConte
       </div>
     );
   }
+  const task = currentTask(content, r);
   return (
     <div className="fr-screen">
       <span className="quiz-screen__badge">Рулетка судьбы{r.turn ? " · ход " + r.turn.n + " · круг " + r.turn.round : ""}</span>
-      <Wheelplan session={session} content={content} r={r} />
-      <p className="fr-screen__note">Колесо собрано.</p>
+      {task && (r.mode === "task" || r.mode === "judged") ? (
+        <>
+          <TaskCard session={session} task={task} r={r} />
+          <p className="fr-plan__turn">Ход команды <NameText name={nameOf(session, r.turn?.team)} /></p>
+        </>
+      ) : (
+        <>
+          <Wheelplan session={session} content={content} r={r} />
+          <p className="fr-screen__note">{r.mode === "spinning" ? "Колесо крутится…" : r.mode === "judged" ? "Ход пропущен" : "Колесо собрано."}</p>
+        </>
+      )}
     </div>
   );
 }
@@ -217,7 +291,7 @@ export function RoulettePlayerView({ session, content, pid, role, myAnswer, send
         {role === "member" ? (
           <>
             <h2>Капитан выбирает темы</h2>
-            <p className="muted">{isReady(choice) ? "Выбрано: " + themeNames(content, choice.themes) : "Подскажите капитану, что вам по душе."}</p>
+            <p className="muted">{isReady(choice) ? "Выбрано: " + themeNames(content, choice.themes) : "Вы в команде. Темы выбирает капитан."}</p>
           </>
         ) : (
           <ThemesPicker key={step} content={content} r={r} pid={pid} myAnswer={mine} sending={sending} onAnswer={onAnswer} />
@@ -225,15 +299,21 @@ export function RoulettePlayerView({ session, content, pid, role, myAnswer, send
       </div>
     );
   }
+  const task = currentTask(content, r);
+  const ownTurn = r.turn?.team === pid;
   return (
     <div className="quiz-phone">
       {head}
-      <h2>{r.turn?.team === pid ? "Ваш ход!" : "Колесо собрано"}</h2>
-      <p className="muted">Темы: {themeNames(content, r.sectors)}.</p>
-      {r.turn && r.turn.team !== pid && (
-        <p>
-          Крутит: <NameText name={nameOf(session, r.turn.team)} />
-        </p>
+      {task && (r.mode === "task" || r.mode === "judged") ? <TaskCard session={session} task={task} r={r} /> : (
+        <>
+          <h2>{r.mode === "spinning" ? "Колесо крутится" : ownTurn ? "Ваш ход!" : "Колесо собрано"}</h2>
+          {r.turn && !ownTurn && <p>Ход команды <NameText name={nameOf(session, r.turn.team)} /></p>}
+          {r.mode === "spin" && ownTurn && role === "captain" && stage === "question" && (
+            <button type="button" className="btn btn--block" disabled={sending || myAnswer !== null}
+              onClick={() => onAnswer({ spin: true })}>Крутить</button>
+          )}
+          {r.mode === "spin" && ownTurn && role === "member" && <p>Колесо запускает капитан.</p>}
+        </>
       )}
     </div>
   );

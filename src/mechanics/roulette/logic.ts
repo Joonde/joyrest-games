@@ -41,6 +41,7 @@ export interface SpinRecord {
   angle: number;
   durationMs: number;
   curve: number;
+  buttonLabel?: string;
   /** Задание уже меняли в этом ходу (Р-18). */
   replaced: boolean;
 }
@@ -71,6 +72,9 @@ export interface RouletteResult {
   spin: SpinRecord | null;
   /** Редкость прошлого задания каждой команды (Р-17 п. 4). */
   lastRarity: Record<string, Rarity>;
+  pause?: { at: number; leftMs: number } | null;
+  pauses?: Array<{ from: number; to: number }>;
+  judged?: { decision: "accepted" | "rejected" | "skipped" | "removed"; earned: number; extra: boolean } | null;
   /** Снимок для «Назад» без постоянных частей (Р-41). */
   before: Record<string, unknown> | null;
 }
@@ -121,6 +125,7 @@ function parseSpin(raw: unknown): SpinRecord | null {
     angle: num(s.angle, 0),
     durationMs: Math.max(0, num(s.durationMs, 0)),
     curve: num(s.curve, 3),
+    ...(typeof s.buttonLabel === "string" ? { buttonLabel: s.buttonLabel.slice(0, 40) } : {}),
     replaced: s.replaced === true,
   };
 }
@@ -146,6 +151,9 @@ export function parseRouletteResult(raw: unknown): RouletteResult {
     if (r && ID.test(pid)) lastRarity[pid] = r;
   }
   const before = rec(d.before);
+  const paused = rec(d.pause);
+  const judged = rec(d.judged);
+  const decision = judged.decision;
   return {
     mode,
     changeable: d.changeable === true,
@@ -159,6 +167,15 @@ export function parseRouletteResult(raw: unknown): RouletteResult {
     turn: parseTurn(d.turn),
     spin: parseSpin(d.spin),
     lastRarity,
+    pause: typeof paused.at === "number" && typeof paused.leftMs === "number" && paused.leftMs > 0
+      ? { at: paused.at, leftMs: paused.leftMs } : null,
+    pauses: Array.isArray(d.pauses) ? d.pauses.flatMap((item) => {
+      const pause = rec(item);
+      return typeof pause.from === "number" && typeof pause.to === "number" && pause.to >= pause.from
+        ? [{ from: pause.from, to: pause.to }] : [];
+    }) : [],
+    judged: decision === "accepted" || decision === "rejected" || decision === "skipped" || decision === "removed"
+      ? { decision, earned: Math.max(0, num(judged.earned, 0)), extra: judged.extra === true } : null,
     before: Object.keys(before).length > 0 ? before : null,
   };
 }

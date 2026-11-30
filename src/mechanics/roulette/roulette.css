@@ -1,4 +1,4 @@
-/* «Рулетка судьбы»: экран и телефоны этапа 1 (выбор тем, план колеса). Классы — с префиксом fr-. */
+/* «Рулетка судьбы»: экран зала, телефоны и пульт. */
 .fr-screen {
   display: flex;
   flex-direction: column;
@@ -56,7 +56,6 @@
   width: min(100%, 1400px);
 }
 
-.fr-plan__sectors,
 .fr-plan__queue {
   list-style: none;
   margin: 0;
@@ -67,21 +66,36 @@
   gap: 10px;
 }
 
-.fr-sector {
-  padding: 10px 18px;
-  border-radius: 999px;
-  color: #fff;
-  font-weight: 700;
-  font-size: clamp(16px, 2.4vh, 28px);
-  letter-spacing: 0.04em;
+.fr-wheel {
+  width: min(100%, 56vh, 37rem);
+  height: auto;
+  filter: drop-shadow(0 1rem 2rem rgb(0 0 0 / 30%));
 }
 
-.fr-sector--0 { background: #6e1832; }
-.fr-sector--1 { background: #0d5b4c; }
-.fr-sector--2 { background: #223f78; }
-.fr-sector--3 { background: #8b5a12; }
-.fr-sector--4 { background: #51265e; }
-.fr-sector--5 { background: #155d6b; }
+.fr-wheel__rim { fill: #ac7c42; stroke: #f4cb89; stroke-width: .8px; }
+.fr-wheel__hub { fill: #312019; stroke: #f4cb89; stroke-width: .55px; }
+.fr-wheel__pointer { fill: #ffe3ad; stroke: #6d472a; stroke-width: .55px; }
+.fr-wheel__brand { fill: #ffe3ad; font: 6px Georgia, serif; }
+
+.fr-task {
+  display: grid;
+  gap: clamp(.65rem, 2vh, 1.5rem);
+  width: min(100%, 68rem);
+  padding: clamp(1rem, 5vh, 4rem);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-alt);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.fr-task :is(h2, p) { margin: 0; }
+.fr-screen .fr-task h2 { font-size: clamp(2rem, 7vh, 5.4rem); }
+.fr-screen .fr-task__text { font-size: clamp(1.3rem, 3.4vh, 2.65rem); white-space: pre-line; }
+.fr-task__options { margin: 0 auto; padding-left: 1.5em; text-align: left; }
+.fr-screen .fr-task__options { font-size: clamp(1.1rem, 3vh, 2rem); }
+.fr-task__time { font-weight: 700; font-variant-numeric: tabular-nums; }
+.fr-screen .fr-task__time { font-size: clamp(1.5rem, 4.5vh, 3.4rem); }
 
 .fr-plan__turn {
   font-size: clamp(22px, 3.4vh, 40px);

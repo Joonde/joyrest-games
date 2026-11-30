@@ -30,5 +30,5 @@ export const roulette: Mechanic<RouletteContent, RouletteAnswerValue> = {
   validate: validateRoulette,
   // Счётчик «Ответили» пишет сама игра: только те, кто отвечает на текущем этапе (п. 1).
   ownAnswered: true,
-  preview: { driver: roulettePreview, teams: 3, limit: 20 },
+  preview: { driver: roulettePreview, teams: 3, limit: 240 },
 };

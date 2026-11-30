@@ -1,17 +1,27 @@
-// Пульт «Рулетки судьбы». Этап 1: «Открыть выбор тем» → капитаны выбирают (или ведущий за команду) → «К колесу» →
-// колесо собрано, «Назад к выбору тем» до первого вращения. Вращение и задания — следующие этапы.
+// Пульт «Рулетки судьбы»: выбор тем, вращение, задание и итог хода.
 import { useEffect, useRef, useState } from "react";
 import { PodiumHostList } from "../../components/live/Podium";
+import { useServerNow } from "../../components/live/useServerNow";
 import { NameText } from "../../components/NameText";
 import { podiumDone, podiumNext } from "../../core/podium";
 import { resultKey } from "../../core/session";
+import { clock } from "../../data";
 import type { Session, SessionChange } from "../../data/types";
 import type { HostControlsProps } from "../types";
-import { catalogThemes, MAX_TEAMS, themeById, type RouletteContent } from "./content";
+import { availableTasks, catalogThemes, MAX_TEAMS, RARITY_TITLES, themeById, type RouletteContent, type RouletteTask } from "./content";
 import { backToThemes, effectiveChoices, hostChoose, hostSetAdded, isReady, onThemes, openThemes, parseRouletteResult, planWheel, rouletteAction, syncThemes, teamCandidates, themesNeeded, themesStatus } from "./logic";
+import { answerSeed, randomSeed } from "./spin";
+import { backTurn, currentTask, judgeTurn, nextTurn, openSpunTask, pauseTurnTask, replaceTurnTask, resumeTurnTask, spinAnswer, startSpin, startTurnTask, type TaskDecision } from "./turn";
 
 const isConflict = (e: unknown) => typeof e === "object" && e !== null && "code" in e && (e as { code: unknown }).code === "failed-precondition";
 const pause = (ms: number) => new Promise<void>((done) => window.setTimeout(done, ms));
+
+function answerForHost(task: RouletteTask): string {
+  if (task.kind === "choice" || task.kind === "speed") return task.correct.map((i) => task.options[i]).join(", ");
+  if (task.kind === "number" && task.numberAnswer !== null) return task.unit ? task.numberAnswer + " " + task.unit : String(task.numberAnswer);
+  if (task.kind === "order") return task.options.join(" → ");
+  return task.answers.join(", ");
+}
 
 export function RouletteHostControls({ session, content, answers, participants, control, rehearsal }: HostControlsProps<RouletteContent>) {
   const [busy, setBusy] = useState(false);
@@ -33,6 +43,11 @@ export function RouletteHostControls({ session, content, answers, participants, 
   }, [session]);
 
   const r = parseRouletteResult(session.state.result);
+  const turned = spinAnswer(session, answers);
+  const isPlaying = session.state.phase === "playing" && session.state.stage !== "podium";
+  const ticking = isPlaying && (r.mode === "spinning" || (r.mode === "task" && session.state.stage === "question"));
+  const now = useServerNow(150, ticking);
+  const autoAttempt = useRef("");
   const action = rouletteAction(session);
   const name = (pid: string | null | undefined) => (pid ? (session.leaderboard[pid]?.name ?? participants.find((p) => p.id === pid)?.name ?? "Команда") : "—");
   const themeName = (id: string) => themeById(content, id)?.name ?? "—";
@@ -76,13 +91,13 @@ export function RouletteHostControls({ session, content, answers, participants, 
    * ответа — дождаться свежей сессии и построить заново (до трёх попыток); игра ушла дальше (make вернул null) — молча.
    * true — записано.
    */
-  async function run(make: () => SessionChange | null, clear?: number): Promise<boolean> {
+  async function run(make: () => SessionChange | null | Promise<SessionChange | null>, clear?: number): Promise<boolean> {
     if (busy) return false;
     setBusy(true);
     setError(null);
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
-        const change = make();
+        const change = await make();
         if (!change) return false;
         const arrived = rehearsal ? Promise.resolve() : nextSession();
         try {
@@ -140,6 +155,43 @@ export function RouletteHostControls({ session, content, answers, participants, 
       setBusy(false);
     }
   }
+
+  function judge(decision: TaskDecision) {
+    const turnStep = latest.current.state.step;
+    return run(async () => {
+      if (latest.current.state.step !== turnStep) return null;
+      const fresh = await control.freshAnswers(turnStep);
+      if (latest.current.state.step !== turnStep) return null;
+      return judgeTurn(latest.current, content, decision, fresh);
+    });
+  }
+
+  const removed = isPlaying && r.turn && r.mode !== "judged" && !session.leaderboard[r.turn.team];
+  const spinningEnds = r.mode === "spinning" && r.spin && session.state.startedAt !== null
+    ? session.state.startedAt + r.spin.durationMs : null;
+  const shouldOpen = isPlaying && spinningEnds !== null && now >= spinningEnds;
+  const autoKey = removed ? "removed:" + session.state.step
+    : shouldOpen ? "open:" + session.state.step + ":" + r.spin?.id
+    : turned ? "spin:" + answerSeed(turned) : "";
+  useEffect(() => {
+    if (!autoKey) {
+      autoAttempt.current = "";
+      return;
+    }
+    if (busy || autoAttempt.current === autoKey) return;
+    autoAttempt.current = autoKey;
+    if (removed) void judge("removed");
+    else if (shouldOpen) {
+      const expectedStep = session.state.step;
+      void run(() => latest.current.state.step === expectedStep ? openSpunTask(latest.current) : null);
+    } else if (turned) {
+      const expectedStep = session.state.step;
+      const seed = answerSeed(turned);
+      const buttonLabel = turned.source === "bluetooth" || turned.source === "usb" ? turned.buzzAuthor : undefined;
+      void run(() => latest.current.state.step === expectedStep ? startSpin(latest.current, content, seed, buttonLabel) : null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ключ привязан к действию и шагу
+  }, [autoKey, busy]);
 
   function startEdit(team: string, themes: string[]) {
     setEditing(team);
@@ -306,31 +358,99 @@ export function RouletteHostControls({ session, content, answers, participants, 
     );
   }
 
-  const back = backToThemes(session, participants);
+  const task = currentTask(content, r);
+  const back = backToThemes(session, participants) ?? backTurn(session);
+  const next = nextTurn(session, content, participants);
+  const decision = r.judged?.decision;
+  const answer = task ? answerForHost(task) : "";
+  const spinTheme = r.spin ? themeById(content, r.spin.themeId) : undefined;
+  const canReplace = r.spin && !r.spin.replaced && spinTheme && availableTasks(content, spinTheme).some((option) => option.id !== task?.id);
+  const turnStep = session.state.step;
+  const pendingTask = r.mode === "task" && session.state.stage === "ready" && !r.pause;
+  const waitingForSpin = r.mode === "spin";
+  const runningTask = r.mode === "task" && session.state.stage === "question";
+  const atCurrentStep = (make: (current: Session) => SessionChange | null) =>
+    run(() => latest.current.state.step === turnStep ? make(latest.current) : null);
+  const goBack = () => void run(() => latest.current.state.step === turnStep
+    ? (backToThemes(latest.current, latestParticipants.current) ?? backTurn(latest.current))?.change ?? null : null, back?.clearAnswers);
+  const rotateForTeam = () => {
+    const seed = randomSeed();
+    void atCurrentStep((current) => startSpin(current, content, seed));
+  };
+  const replaceTask = () => {
+    const seed = randomSeed();
+    void atCurrentStep((current) => replaceTurnTask(current, content, seed));
+  };
   return (
     <div className="stack host-quiz">
       <p className="eyebrow">Рулетка судьбы{r.turn ? " · ход " + r.turn.n + " · круг " + r.turn.round + " из " + content.rounds : ""}</p>
       <div className="card stack stack--tight">
-        <p>
-          Колесо: <strong>{r.sectors.map(themeName).join(", ")}</strong>
-        </p>
-        <p>
-          Очередь: {r.order.map(name).join(" → ")}
-        </p>
-        <p>
-          Крутит: <strong><NameText name={name(r.turn?.team)} /></strong>
-        </p>
-        <p className="muted small">Вращение колеса и задания появятся на следующем этапе разработки.</p>
+        <p>Очередь: {r.order.map(name).join(" → ")}</p>
+        <p>Ход команды <strong><NameText name={name(r.turn?.team)} /></strong></p>
+        {r.spin?.buttonLabel && <p className="muted small">Запуск с кнопки «{r.spin.buttonLabel}»</p>}
+        {task && r.mode !== "spinning" && (
+          <>
+            <h2>{task.title}</h2>
+            <p>{task.text}</p>
+            <p className="muted">{RARITY_TITLES[task.rarity]} · {task.points} очков</p>
+            {task.alt && <p>Замена: {task.alt}</p>}
+            {task.note && <p>Заметка ведущему: {task.note}</p>}
+            {answer && <p>Ответ: {answer}</p>}
+          </>
+        )}
+        {r.mode === "spinning" && <p role="status">Колесо крутится…</p>}
+        {decision && <p role="status">{decision === "accepted" ? "Засчитано" : decision === "rejected" ? "Не засчитано" : "Ход пропущен"}</p>}
       </div>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">
-        <button type="button" className="btn btn--secondary btn--block" disabled={busy || back === null} onClick={() => back && void run(() => backToThemes(latest.current, latestParticipants.current)?.change ?? null, back.clearAnswers)}>
-          Назад к выбору тем
-        </button>
+        {waitingForSpin && !removed && (
+          <button type="button" className="btn btn--block host-quiz__primary" disabled={busy || Boolean(turned)} onClick={rotateForTeam}>
+            Крутить за команду
+          </button>
+        )}
+        {r.mode === "spinning" && !removed && (
+          <button type="button" className="btn btn--block host-quiz__primary" disabled={busy} onClick={() => void atCurrentStep(openSpunTask)}>
+            Открыть задание
+          </button>
+        )}
+        {pendingTask && task && !removed && (
+          <>
+            <button type="button" className="btn btn--block host-quiz__primary" disabled={busy} onClick={() => void atCurrentStep((current) => startTurnTask(current, content))}>
+              Старт
+            </button>
+            {canReplace && (
+              <button type="button" className="btn btn--secondary" disabled={busy} onClick={replaceTask}>Заменить задание</button>
+            )}
+          </>
+        )}
+        {r.mode === "task" && r.pause && !removed && (
+          <button type="button" className="btn btn--block host-quiz__primary" disabled={busy} onClick={() => void atCurrentStep((current) => resumeTurnTask(current, Date.now() + clock.offset()))}>
+            Продолжить
+          </button>
+        )}
+        {runningTask && task && !removed && (
+          <>
+            {pauseTurnTask(session, now) && (
+              <button type="button" className="btn btn--secondary" disabled={busy} onClick={() => void atCurrentStep((current) => pauseTurnTask(current, Date.now() + clock.offset()))}>Пауза</button>
+            )}
+            <button type="button" className="btn" disabled={busy} onClick={() => void judge("accepted")}>Засчитать</button>
+            <button type="button" className="btn btn--secondary" disabled={busy} onClick={() => void judge("rejected")}>Не засчитано</button>
+            <button type="button" className="btn btn--quiet" disabled={busy} onClick={() => void judge("skipped")}>Пропустить</button>
+          </>
+        )}
+        {next && (
+          <button type="button" className="btn btn--block host-quiz__primary" disabled={busy} onClick={() => void atCurrentStep((current) => nextTurn(current, content, latestParticipants.current))}>
+            {next.state?.stage === "podium" ? "Наградить" : next.state?.result && parseRouletteResult(next.state.result).turn?.extra ? "Ещё вращение" : "Следующая команда"}
+          </button>
+        )}
+        {removed && (
+          <button type="button" className="btn btn--secondary" disabled={busy} onClick={() => void judge("removed")}>Закрыть ход удалённой команды</button>
+        )}
+        {back && (
+          <button type="button" className="btn btn--secondary btn--block" disabled={busy} onClick={goBack}>
+            {turnStep === 1 ? "Назад к выбору тем" : "Назад"}
+          </button>
+        )}
       </div>
     </div>
   );

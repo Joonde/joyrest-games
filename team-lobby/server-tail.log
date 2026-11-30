@@ -1,14 +1,13 @@
-(node:3003) [FSTDEP023] FastifyDeprecation: disableRequestLogging option is deprecated. Use the logController option with disableRequestLogging or isLogDisabled override instead. The disableRequestLogging top-level option will be removed in `fastify@6`.
+(node:3049) [FSTDEP023] FastifyDeprecation: disableRequestLogging option is deprecated. Use the logController option with disableRequestLogging or isLogDisabled override instead. The disableRequestLogging top-level option will be removed in `fastify@6`.
 (Use `node --trace-warnings ...` to show where the warning was created)
-{"level":30,"time":1796045277215,"pid":3003,"hostname":"ip-10-0-139-120","msg":"Server listening at http://127.0.0.1:8080"}
-{"level":30,"time":1796045277215,"pid":3003,"hostname":"ip-10-0-139-120","msg":"Server listening at http://10.0.139.120:8080"}
-{"level":30,"time":1796045277215,"pid":3003,"hostname":"ip-10-0-139-120","msg":"Server listening at http://172.18.0.1:8080"}
-{"level":30,"time":1796045313341,"pid":3003,"hostname":"ip-10-0-139-120","reqId":"req-3","auth":"login","result":"ok","status":200,"msg":"auth"}
-{"level":30,"time":1796045313427,"pid":3003,"hostname":"ip-10-0-139-120","reqId":"req-5","auth":"login","result":"auth/invalid-credential","status":401,"msg":"auth"}
-{"level":30,"time":1796045313504,"pid":3003,"hostname":"ip-10-0-139-120","reqId":"req-6","auth":"create","result":"ok","status":200,"msg":"auth"}
-{"level":30,"time":1796045313579,"pid":3003,"hostname":"ip-10-0-139-120","reqId":"req-7","auth":"login","result":"ok","status":200,"msg":"auth"}
-{"level":30,"time":1796045313725,"pid":3003,"hostname":"ip-10-0-139-120","reqId":"req-9","auth":"password","result":"ok","status":200,"msg":"auth"}
-{"level":30,"time":1796045313800,"pid":3003,"hostname":"ip-10-0-139-120","reqId":"req-a","auth":"login","result":"ok","status":200,"msg":"auth"}
-{"level":50,"time":1796045330184,"pid":3003,"hostname":"ip-10-0-139-120","reqId":"req-2md","err":{"type":"TypeError","message":"Cannot use 'in' operator to search for 'created' in undefined","stack":"TypeError: Cannot use 'in' operator to search for 'created' in undefined\n    at Object.<anonymous> (file:///home/runner/work/joyrest-games/joyrest-games/build/server/main.js:60704:25)\n    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"},"msg":"Promise errored, but reply.sent = true was set"}
-{"level":30,"time":1796045352326,"pid":3003,"hostname":"ip-10-0-139-120","reqId":"req-5le","teamLobby":"distribute","replay":false,"msg":"team lobby"}
-{"level":30,"time":1796045354759,"pid":3003,"hostname":"ip-10-0-139-120","reqId":"req-5z3","teamLobby":"auto-assign","replay":false,"msg":"team lobby"}
+{"level":30,"time":1796045772969,"pid":3049,"hostname":"ip-10-0-130-224","msg":"Server listening at http://127.0.0.1:8080"}
+{"level":30,"time":1796045772969,"pid":3049,"hostname":"ip-10-0-130-224","msg":"Server listening at http://10.0.130.224:8080"}
+{"level":30,"time":1796045772969,"pid":3049,"hostname":"ip-10-0-130-224","msg":"Server listening at http://172.18.0.1:8080"}
+{"level":30,"time":1796045815065,"pid":3049,"hostname":"ip-10-0-130-224","reqId":"req-3","auth":"login","result":"ok","status":200,"msg":"auth"}
+{"level":30,"time":1796045815152,"pid":3049,"hostname":"ip-10-0-130-224","reqId":"req-5","auth":"login","result":"auth/invalid-credential","status":401,"msg":"auth"}
+{"level":30,"time":1796045815228,"pid":3049,"hostname":"ip-10-0-130-224","reqId":"req-6","auth":"create","result":"ok","status":200,"msg":"auth"}
+{"level":30,"time":1796045815299,"pid":3049,"hostname":"ip-10-0-130-224","reqId":"req-7","auth":"login","result":"ok","status":200,"msg":"auth"}
+{"level":30,"time":1796045815438,"pid":3049,"hostname":"ip-10-0-130-224","reqId":"req-9","auth":"password","result":"ok","status":200,"msg":"auth"}
+{"level":30,"time":1796045815508,"pid":3049,"hostname":"ip-10-0-130-224","reqId":"req-a","auth":"login","result":"ok","status":200,"msg":"auth"}
+{"level":30,"time":1796045856149,"pid":3049,"hostname":"ip-10-0-130-224","reqId":"req-5dq","teamLobby":"distribute","replay":false,"msg":"team lobby"}
+{"level":30,"time":1796045858502,"pid":3049,"hostname":"ip-10-0-130-224","reqId":"req-5rk","teamLobby":"auto-assign","replay":false,"msg":"team lobby"}

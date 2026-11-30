@@ -507,7 +507,10 @@ async function lottoScenario(host) {
   const cells = ticket.getByRole("button");
   await cells.nth(8).waitFor({ timeout: WAIT });
   for (let i = 0; i < 9; i++) await cells.nth(i).click();
-  await member.page.getByRole("button", { name: "Лото!", exact: true }).click({ timeout: WAIT });
+  const claim = member.page.getByRole("button", { name: "Лото!", exact: true });
+  await until(async () => claim.isEnabled(), WAIT, "кнопка заявки включилась");
+  // Готовая кнопка пульсирует, поэтому обычный click в Playwright ждёт неподвижности.
+  await claim.tap({ timeout: WAIT, force: true });
   await until(async () => {
     const result = await api("GET", `/api/sessions/${s.id}/answers/8`, host.cookie);
     return Array.isArray(result.data) && result.data.length === 1 && result.data[0].uid === member.uid;
@@ -629,7 +632,7 @@ try {
 say(`\nИтог: ${problems.length === 0 ? "✅ всё прошло" : `❌ проблем: ${problems.length}`}`);
 writeFileSync(join(SHOTS, "report.json"), JSON.stringify({ base: BASE, phones: PHONES, at: new Date().toISOString(), ok: problems.length === 0, problems, report }, null, 2));
 if (process.env.GITHUB_ACTIONS === "true") {
-  const text = [`${problems.length ? "❌" : "✅"} Командное лобби, ${PHONES} телефонов`, ...problems.slice(0, 20).map((p) => `• ${p}`)].join("\n");
+  const text = [`${problems.length ? "❌" : "✅"} Командное лобби · ${CHECK === "full" ? `${PHONES} телефонов` : "действия и матрица"}`, ...problems.slice(0, 20).map((p) => `• ${p}`)].join("\n");
   console.log(`::${problems.length ? "error" : "notice"} title=Командное лобби::${text.replace(/%/g, "%25").replace(/\n/g, "%0A")}`);
 }
 process.exit(problems.length ? 1 : 0);

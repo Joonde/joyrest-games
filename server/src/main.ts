@@ -60,6 +60,7 @@ const app = buildApp({
   bot,
   version: process.env.APP_VERSION ?? "dev",
   publicDir: process.env.PUBLIC_DIR ?? null,
+  progressFile: resolve("mockups/progress.html"),
   trustedProxies: env("TRUSTED_PROXIES")?.split(",").map((p) => p.trim()) ?? undefined,
   // Сайт включается только явным SITE_ENABLED=on (sudo joyrest site on); showcase — витрина без заявок; иначе — заглушка.
   site:

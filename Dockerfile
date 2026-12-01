@@ -20,6 +20,7 @@ ENV NODE_ENV=production \
     APP_VERSION=${APP_VERSION}
 WORKDIR /app
 COPY --from=build /src/dist ./public
+COPY mockups/progress.html ./mockups/
 # Сайт агентства joy-rest.ru (site/ → build/site, scripts/build-site.ts).
 COPY --from=build /src/build/site ./site
 COPY --from=build /src/build/server ./server

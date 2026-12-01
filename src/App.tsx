@@ -13,6 +13,7 @@ const agency = edition() !== "lite";
 
 // Экраны грузятся по отдельности: телефону гостя не нужен код пульта и студии.
 const Studio = lazy(() => import("./screens/studio/Studio").then((m) => ({ default: m.Studio })));
+const ProgressAccess = lazy(() => import("./screens/studio/ProgressAccess").then((m) => ({ default: m.ProgressAccess })));
 const NewGame = lazy(() => import("./screens/studio/NewGame").then((m) => ({ default: m.NewGame })));
 const GameEditor = lazy(() => import("./screens/studio/GameEditor").then((m) => ({ default: m.GameEditor })));
 const Rehearsal = lazy(() => import("./screens/studio/Rehearsal").then((m) => ({ default: m.Rehearsal })));
@@ -59,6 +60,9 @@ export function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/studio" element={<Studio />} />
+          {agency && location.hostname === "test.games.joy-rest.ru" && (
+            <Route path="/studio/progress/access" element={<ProgressAccess />} />
+          )}
           <Route path="/studio/new" element={<NewGame />} />
           <Route path="/studio/games/:gameId" element={<GameEditor />} />
           <Route path="/studio/launch/:gameId" element={<Launch />} />

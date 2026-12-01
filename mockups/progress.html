@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Прогресс JoyRest</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172620;
+      --muted: #4b5e55;
+      --line: #cbd9ce;
+      --paper: #fffcf5;
+      --green: #165741;
+      --amber: #825110;
+      --red: #993c3c;
+      font: 1rem/1.5 system-ui, sans-serif;
+      color: var(--ink);
+      background: #e8eee6;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(1120px, 100%); margin: auto; padding: 28px clamp(14px, 4vw, 36px) 48px; }
+    header { border-radius: 22px; background: #18382f; color: #fffaf0; padding: clamp(20px, 4vw, 40px); }
+    h1, h2, h3, p { margin: 0; }
+    h1, h2 { font-family: Georgia, serif; }
+    h1 { font-size: clamp(2.35rem, 7vw, 4.65rem); line-height: 1.05; font-weight: 500; margin: 6px 0 16px; }
+    h2 { font-size: clamp(1.7rem, 4vw, 2.5rem); font-weight: 500; line-height: 1.1; }
+    h3 { font-size: 1.06rem; }
+    a { color: var(--green); text-underline-offset: 3px; }
+    .snapshot { color: #cee7d6; font-size: 0.9rem; }
+    .env, .panel, .branches { margin-top: 20px; }
+    .env { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr)); gap: 8px; }
+    .env a, .env > div { background: #244c3e; color: #fffaf0; display: block; padding: 12px; border-radius: 10px; }
+    .env span { display: block; margin-top: 4px; color: #d3e2d5; }
+    code { font-size: 0.86em; white-space: normal; overflow-wrap: anywhere; }
+    .panel, .branches { padding: clamp(14px, 3vw, 26px); background: var(--paper); border: 1px solid var(--line); border-radius: 18px; }
+    .panel-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .muted, .meta { color: var(--muted); font-size: 0.92rem; }
+    .filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0; }
+    button, input { font: inherit; color: inherit; min-height: 44px; }
+    button { border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+    button[aria-pressed="true"] { color: #fff; background: var(--green); border-color: var(--green); }
+    :focus-visible { outline: 2px solid #995500; outline-offset: 3px; }
+    .checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 10px; }
+    .check { display: grid; align-content: start; gap: 8px; border: 1px solid var(--line); border-radius: 11px; padding: 13px; }
+    .check .status { width: fit-content; font-weight: 700; font-size: 0.8rem; }
+    [data-state="done"] .status { color: var(--green); }
+    [data-state="next"] .status { color: var(--amber); }
+    [data-state="repair"] .status { color: var(--red); }
+    .search { margin: 12px 0 8px; display: grid; gap: 5px; }
+    input { border: 1px solid #81998a; border-radius: 8px; background: white; width: min(100%, 450px); padding: 8px 10px; }
+    .branch-list { margin-top: 10px; }
+    details { border-top: 1px solid var(--line); padding: 8px 0; }
+    summary { cursor: pointer; padding: 6px 0; overflow-wrap: anywhere; }
+    details p { padding: 4px 0 4px 18px; overflow-wrap: anywhere; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="snapshot">Снимок на <time datetime="2026-12-01">1 декабря 2026</time></p>
+      <h1>Прогресс JoyRest</h1>
+      <div class="env" id="environments"></div>
+    </header>
+    <section class="panel" aria-labelledby="check-title">
+      <div class="panel-head">
+        <h2 id="check-title">Что проверено</h2>
+        <p class="meta" id="check-count" aria-live="polite"></p>
+      </div>
+      <div class="filters" aria-label="Состояние проверки" role="group">
+        <button type="button" aria-pressed="true" data-filter="all">Все</button>
+        <button type="button" aria-pressed="false" data-filter="done">Пройдено</button>
+        <button type="button" aria-pressed="false" data-filter="repair">Исправлено после сбоя</button>
+        <button type="button" aria-pressed="false" data-filter="next">Осталось проверить</button>
+      </div>
+      <div class="checks" id="checks"></div>
+      <p id="no-checks" hidden>Для этого фильтра нет записей.</p>
+    </section>
+    <section class="branches" aria-labelledby="branch-title">
+      <div class="panel-head">
+        <h2 id="branch-title">Рабочие копии</h2>
+        <p class="meta" id="branch-count" aria-live="polite"></p>
+      </div>
+      <label class="search">
+        Поиск папки, ветки или коммита
+        <input id="branch-search" type="search" autocomplete="off">
+      </label>
+      <p class="muted">У каждой записи есть коммит рабочей копии. Для направлений вне текущей проверки показано состояние Git.</p>
+      <div id="branch-list" class="branch-list"></div>
+      <p id="no-branches" hidden>По вашему запросу ничего не найдено.</p>
+    </section>
+  </main>
+  <script type="application/json" id="snapshot-data">
+{
+  "environments": [
+    {
+      "name": "Основная платформа",
+      "version": "529b60d4",
+      "note": "командное лобби",
+      "url": "https://games.joy-rest.ru"
+    },
+    {
+      "name": "Общий test",
+      "version": "f466849d",
+      "note": "рулетка, этап 3, и уточнённая памятка",
+      "url": "https://test.games.joy-rest.ru/studio/new?preview=roulette"
+    },
+    {
+      "name": "Ветка рулетки",
+      "version": "535a0c1d",
+      "note": "проверен редактор этапа 4"
+    }
+  ],
+  "checks": [
+    {
+      "state": "done",
+      "title": "Командное лобби",
+      "result": "Новое лобби работает в совместимых играх основной платформы. Сбор состава, капитаны и поведение опоздавших проверены."
+    },
+    {
+      "state": "done",
+      "title": "Один QR на весь вечер",
+      "result": "В обоих режимах проверены квиз и музыкальное лото подряд. Сохранились код, команды и капитаны. Новый гость вошёл сразу во второй блок. Общий счёт сложился правильно."
+    },
+    {
+      "state": "done",
+      "title": "Памятка ведущего",
+      "result": "В студии есть отдельная инструкция для команд. На ширине 320 px проверены переход из студии и отображение инструкции.",
+      "url": "https://test.games.joy-rest.ru/studio/guide#teams"
+    },
+    {
+      "state": "repair",
+      "title": "Браузерная имитация Flic",
+      "result": "Первая проверка остановилась на повторной привязке. Сценарий теперь использует отдельный идентификатор для каждой сессии. Повторный запуск прошёл.",
+      "url": "https://github.com/Joonde/joyrest-games/actions/runs/46614374050"
+    },
+    {
+      "state": "done",
+      "title": "Рулетка, этап 3",
+      "result": "На общем test прошли два круга, ответы по типам, начисление очков, оценки, батл и награждение. В отдельном прогоне те же типы заданий прошли при случайном сборе четырёх команд.",
+      "url": "https://test.games.joy-rest.ru/studio/new?preview=roulette"
+    },
+    {
+      "state": "done",
+      "title": "Рулетка, конструктор",
+      "result": "Пять разделов. Проверены импорт, фокус ошибки и сохранение правок на ширинах 320, 390 и 1280 px.",
+      "next": "Следом этап 5, картинки и видео."
+    },
+    {
+      "state": "next",
+      "title": "Физическая кнопка Flic",
+      "result": "Проверка остаётся для реального комплекта. Серверная имитация прошла."
+    },
+    {
+      "state": "next",
+      "title": "Конструктор на общем test",
+      "result": "Редактор проверен с отдельной базой. Приёмка на общем test следует за выкладкой этапа 4."
+    }
+  ],
+  "branches": [
+    {
+      "path": "joyrest (корень)",
+      "branch": "claude/dance-special-round",
+      "head": "18b5423d",
+      "title": "Лото и репетиция: восстановить запуск звука",
+      "note": "В текущем цикле проверена позиция рабочей копии.",
+      "local": "Локальные правки по Git: отслеживаемых путей 6, новых 83."
+    },
+    {
+      "path": ".audit-main",
+      "branch": "Отдельный коммит",
+      "head": "35021eed",
+      "title": "Танцуй как звезда: эффекты в танце, мягкая оценка v2.2, калибратор, видео (#193)",
+      "note": "Зафиксированная версия для сверки. Правки в этой копии не требуются.",
+      "local": "Локальные правки по Git: отслеживаемых путей 1, новых 3."
+    },
+    {
+      "path": ".work-stability",
+      "branch": "claude/stability-hardening",
+      "head": "35021eed",
+      "title": "Танцуй как звезда: эффекты в танце, мягкая оценка v2.2, калибратор, видео (#193)",
+      "note": "В текущем цикле проверена позиция рабочей копии.",
+      "local": "Локальные правки по Git: отслеживаемых путей 20, новых 4."
+    },
+    {
+      "path": "dance-3d",
+      "branch": "claude/dance-3d",
+      "head": "9a6cbe72",
+      "title": "Танцуй как звезда: макет 3D-танцора (движения из видео на риг-модели, неон, 4 танцора)",
+      "note": "В текущем цикле проверена позиция рабочей копии.",
+      "local": "Локальные правки по Git: отслеживаемых путей 1, новых 0."
+    },
+    {
+      "path": "dance-star-platform",
+      "branch": "claude/dance-star-platform",
+      "head": "02ce87d7",
+      "title": "Танцуй как звезда: проверка хранения после очистки",
+      "note": "В текущем цикле проверена позиция рабочей копии.",
+      "local": "Локальные правки по Git: отслеживаемых путей 1, новых 0."
+    },
+    {
+      "path": "fixes-release",
+      "branch": "Отдельный коммит",
+      "head": "259308e0",
+      "title": "Зафиксировать живую приёмку лото и Гонки",
+      "note": "Зафиксированная версия для сверки. Правки в этой копии не требуются.",
+      "local": "Локальные правки по Git: отслеживаемых путей 1, новых 0."
+    },
+    {
+      "path": "logic-fixes-2",
+      "branch": "claude/logic-fixes-2",
+      "head": "bb4160ba",
+      "title": "Повторная выкладка на test: большой зал (Н-16) и «Назад» аукциона (С-Н-17)",
+      "note": "В текущем цикле проверена позиция рабочей копии.",
+      "local": "Локальные правки по Git: отслеживаемых путей 1, новых 0."
+    },
+    {
+      "path": "logic-passports-2",
+      "branch": "claude/logic-passports-2",
+      "head": "fe3f51a5",
+      "title": "Паспорта логики игр от 18–19.11: сохранить в репозитории",
+      "note": "В текущем цикле проверена позиция рабочей копии.",
+      "local": "Локальные правки по Git: отслеживаемых путей 1, новых 0."
+    },
+    {
+      "path": "lotto-release",
+      "branch": "Отдельный коммит",
+      "head": "7b955284",
+      "title": "Лото: сохранить читаемость карточек 5×5",
+      "note": "Зафиксированная версия для сверки. Правки в этой копии не требуются.",
+      "local": "Локальные правки по Git: отслеживаемых путей 1, новых 0."
+    },
+    {
+      "path": "matryoshka-platform",
+      "branch": "claude/matryoshka",
+      "head": "8f78d66f",
+      "title": "Матрёшка: обновить графику, таймеры и музыку ведущего",
+      "note": "В текущем цикле проверена позиция рабочей копии.",
+      "local": "Локальные правки по Git: отслеживаемых путей 1, новых 2."
+    },
+    {
+      "path": "prod-hotfix",
+      "branch": "main",
+      "head": "529b60d4",
+      "title": "Выпустить новое командное лобби на основную платформу",
+      "note": "Точка основной версии платформы. Сервер подтвердил 529b60d4.",
+      "local": "Локальные правки по Git: отслеживаемых путей 1, новых 0."
+    },
+    {
+      "path": "roulette-platform",
+      "branch": "claude/roulette",
+      "head": "5d5b8254",
+      "title": "Перенести уточнённую памятку ведущего в ветку редактора рулетки",
+      "note": "Этап 3 на test. Редактор этапа 4 проверен локально, коммит 535a0c1d. Следующий этап — картинки и видео.",
+      "local": "Локальные правки по Git: отслеживаемых путей 1, новых 0."
+    },
+    {
+      "path": "team-lobby",
+      "branch": "claude/team-lobby",
+      "head": "241e5955",
+      "title": "Записать успешный выпуск командного лобби",
+      "note": "Рабочая ветка нового лобби. Функция выпущена в составе версии 529b60d4, проверка программы из блоков пройдена.",
+      "local": "Локальные правки по Git: отслеживаемых путей 1, новых 1."
+    },
+    {
+      "path": "ui-popular-collapse",
+      "branch": "claude/popular-collapse",
+      "head": "34454d65",
+      "title": "Добавить USB Serial адаптер",
+      "note": "В текущем цикле проверена позиция рабочей копии.",
+      "local": "Локальные правки по Git: отслеживаемых путей 2, новых 0."
+    }
+  ]
+}
+  </script>
+  <script>
+    const data = JSON.parse(document.querySelector("#snapshot-data").textContent);
+    const names = { done: "Проверка пройдена", next: "Осталось проверить", repair: "Исправлено после сбоя" };
+    const byId = (id) => document.getElementById(id);
+
+    function node(tag, label, parent, className) {
+      const element = document.createElement(tag);
+      if (label !== undefined) element.textContent = label;
+      if (className) element.className = className;
+      parent.append(element);
+      return element;
+    }
+
+    for (const { name, version, url, note } of data.environments) {
+      const card = node(url ? "a" : "div", name, byId("environments"));
+      if (url) card.href = url;
+      node("span", version + " · " + note, card);
+    }
+
+    for (const { state, title, result, next, url } of data.checks) {
+      const card = node("article", undefined, byId("checks"), "check");
+      card.dataset.state = state;
+      node("p", names[state], card, "status");
+      node("h3", title, card);
+      node("p", result, card);
+      if (next) node("p", next, card, "muted");
+      if (url) node("a", "Открыть", card).href = url;
+    }
+
+    const filters = [...document.querySelectorAll("[data-filter]")];
+    const cards = [...document.querySelectorAll(".check")];
+
+    function filterChecks(status) {
+      for (const button of filters) button.setAttribute("aria-pressed", String(button.dataset.filter === status));
+      let visible = 0;
+      for (const card of cards) {
+        card.hidden = status !== "all" && status !== card.dataset.state;
+        if (!card.hidden) visible++;
+      }
+      byId("check-count").textContent = "Показано " + visible + " из " + cards.length;
+      byId("no-checks").hidden = visible > 0;
+    }
+    for (const button of filters) button.addEventListener("click", () => filterChecks(button.dataset.filter));
+    filterChecks("all");
+
+    const branchRows = data.branches.map(({ path, branch, head, title, note, local }) => {
+      const row = node("details", undefined, byId("branch-list"));
+      const summary = node("summary", undefined, row);
+      node("strong", path, summary);
+      node("span", " · " + branch + " · ", summary, "meta");
+      node("code", head, summary);
+      node("p", title, row);
+      node("p", note, row, "muted");
+      node("p", local, row, "muted");
+      return { row, search: [path, branch, head, title].join(" ").toLocaleLowerCase("ru") };
+    });
+
+    function filterBranches() {
+      const query = byId("branch-search").value.trim().toLocaleLowerCase("ru");
+      let visible = 0;
+      for (const { row, search } of branchRows) {
+        row.hidden = !search.includes(query);
+        if (!row.hidden) visible++;
+      }
+      byId("branch-count").textContent = "Показано " + visible + " из " + branchRows.length;
+      byId("no-branches").hidden = visible > 0;
+    }
+    byId("branch-search").addEventListener("input", filterBranches);
+    filterBranches();
+  </script>
+</body>
+</html>

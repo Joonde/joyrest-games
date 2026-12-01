@@ -657,17 +657,20 @@ async function rouletteTurnScenario(host) {
   await pult.getByRole("button", { name: "Следующая команда", exact: true }).click({ timeout: WAIT });
   await second.page.getByRole("button", { name: "Крутить", exact: true }).waitFor({ timeout: WAIT });
   const teams = (await hostLobby(host, s)).teams;
-  for (const [bindingId, name] of [["flic-iskry", "Искры"], ["flic-comety", "Кометы"]]) {
+  // id привязки уникален во всей базе. Завершение сессии на общем test сохраняет её физические кнопки.
+  const ownBinding = `${s.id}-flic-iskry`;
+  const otherBinding = `${s.id}-flic-comety`;
+  for (const [bindingId, name] of [[ownBinding, "Искры"], [otherBinding, "Кометы"]]) {
     const team = teams.find((item) => item.name.includes(name));
     if (!team) throw new Error("Пульт потерял команду " + name + ". Видны " + teams.map((item) => item.name).join(", "));
     const binding = await api("PUT", `/api/sessions/${s.id}/hardware-bindings/${bindingId}`, host.cookie, {
       source: "bluetooth", hardwareId: bindingId, participantId: team.id, alias: "Жёлтая",
     });
-    if (binding.status !== 200 || binding.data?.id !== bindingId) throw new Error("Не привязалась тестовая Flic");
+    if (binding.status !== 200 || binding.data?.id !== bindingId) throw new Error(`Не привязалась тестовая Flic: HTTP ${binding.status} (${binding.data?.error ?? binding.data?.result ?? "нет ответа"}).`);
   }
   const push = (bindingId, eventId) => api("POST", `/api/sessions/${s.id}/hardware-buzz`, host.cookie, { bindingId, eventId });
-  check((await push("flic-comety", "event-other")).data?.result === "rejected", "сервер отклоняет Flic другой команды");
-  check((await push("flic-iskry", "event-own")).data?.result === "sent", "сервер принимает Flic текущей команды");
+  check((await push(otherBinding, "event-other")).data?.result === "rejected", "сервер отклоняет Flic другой команды");
+  check((await push(ownBinding, "event-own")).data?.result === "sent", "сервер принимает Flic текущей команды");
   await pult.getByText("Запуск с кнопки «Жёлтая»", { exact: true }).waitFor({ timeout: WAIT });
   await pult.getByRole("button", { name: "Старт", exact: true }).click({ timeout: WAIT });
   await pult.getByRole("button", { name: "Засчитать", exact: true }).click({ timeout: WAIT });
@@ -678,6 +681,153 @@ async function rouletteTurnScenario(host) {
   await pult.getByRole("button", { name: "Наградить", exact: true }).click({ timeout: WAIT });
   await pult.getByRole("button", { name: "Открыть следующее место", exact: true }).waitFor({ timeout: WAIT });
   ok("смена капитана, колесо, отсчёт, двойное «Назад», два круга, Flic, ведущий и награждение");
+}
+
+async function rouletteStage3Scenario(host) {
+  const cases = [
+    { id: "choice", kind: "choice", options: ["Север", "Юг", "Восток"], correct: [0, 2], choiceMode: "all" },
+    { id: "open", kind: "open", answers: ["Ёлка"] },
+    { id: "order", kind: "order", options: ["Один", "Два", "Три"], partial: true },
+    { id: "pictures", kind: "pictures", pictures: [{ answers: ["Сосна"] }, { answers: ["Лодка"] }] },
+    { id: "number", kind: "number", numberAnswer: 10, scoring: "places" },
+    { id: "speed", kind: "speed", options: ["Синий", "Зелёный"], correct: [0] },
+    { id: "buzz", kind: "buzz", answers: ["Слово"] },
+    { id: "dance", kind: "dance", rate: "captains" },
+    { id: "karaoke", kind: "karaoke", rate: "captains" },
+    { id: "battle", kind: "battle", points: 51, judge: "hall", opponent: "captain" },
+  ];
+  const demo = DEMO.content ?? DEMO;
+  const content = { ...demo, themes: [{ id: "check", name: "Проверка", active: true,
+    tasks: cases.map((task) => ({ title: "Задание " + task.id, text: "Ответьте", points: 100,
+      seconds: 40, active: true, rarity: "common", ...task })) }] };
+  const s = await createSession(host, "Рулетка — все ответы", { mode: "self", teamCount: 4, maxMembers: 3 }, "teams", "roulette", content);
+  const { pult, screen } = await openHall(host, s, "этап-3");
+  const [a, b, c, d, member] = await phones("Этап", 5, s.code);
+  const names = ["Искры", "Кометы", "Орбита", "Север"];
+  for (const [i, phone] of [a, b, c, d].entries()) {
+    await phone.createTeam(names[i]);
+    await phone.waitState(/Вы капитан/, "капитан");
+  }
+  await member.joinTeam("Орбита");
+  await member.waitState(/Вы в команде/, "участник");
+  const roster = (await hostLobby(host, s)).teams;
+  const teams = names.map((name) => {
+    const team = roster.find((item) => item.name.includes(name));
+    if (!team) throw new Error(`Пульт потерял команду «${name}».`);
+    return team.id;
+  });
+  await pult.getByRole("button", { name: "Начать игру", exact: true }).last().click({ timeout: WAIT });
+  let step = 0;
+  async function show(id, stage = "question") {
+    step += 2;
+    const state = { phase: "playing", step, stage, startedAt: stage === "question" ? "server" : null,
+      timeLimit: stage === "question" ? 40 : null, answered: 0, revealed: false,
+      result: { mode: "task", order: teams, turn: { n: step / 2, round: 1, team: teams[0] },
+        spin: { id: "spin-" + step, themeId: "check", taskId: id, rarity: "common" } } };
+    const made = await api("POST", `/api/sessions/${s.id}/apply`, host.cookie, { state });
+    if (made.status !== 200) throw new Error("Не открылось задание " + id + ": " + made.status);
+    await screen.getByRole("heading", { name: "Задание " + id, exact: true }).waitFor({ timeout: WAIT });
+    await a.page.getByRole("heading", { name: "Задание " + id, exact: true }).waitFor({ timeout: WAIT });
+  }
+  const button = (phone, name) => phone.page.locator(".fr-reply").getByRole("button", { name, exact: true });
+  const clickHost = (name) => pult.locator(".host-quiz").getByRole("button", { name, exact: true }).click({ timeout: WAIT });
+  const received = (phone) => phone.page.getByText("Ответ принят", { exact: true }).waitFor({ timeout: WAIT });
+  const score = () => api("GET", `/api/sessions/${s.id}`, host.cookie);
+  async function assessed(name, expected) {
+    await clickHost(name);
+    await until(async () => {
+      const row = (await score()).data;
+      const result = row?.state?.result;
+      return result?.mode === "judged" && Object.entries(expected).every(([i, points]) =>
+        result.judged?.scores?.[teams[Number(i)]] === points);
+    }, WAIT, "опубликованы ожидаемые очки");
+  }
+
+  await show("choice");
+  check(await b.page.locator(".fr-reply").count() === 0, "форма одиночного задания только у капитана текущей команды");
+  await a.page.getByRole("checkbox", { name: "Север", exact: true }).check({ timeout: WAIT });
+  await a.page.getByRole("checkbox", { name: "Восток", exact: true }).check({ timeout: WAIT });
+  await button(a, "Ответить").click();
+  await received(a);
+  await assessed("Показать ответ", { 0: 100 });
+  await screen.getByText("Верный ответ: Север, Восток", { exact: true }).waitFor({ timeout: WAIT });
+
+  await show("open");
+  await a.page.locator(".fr-reply").getByRole("textbox").fill("Ёлочка");
+  await button(a, "Ответить").click();
+  await received(a);
+  await assessed("Показать ответ", { 0: 0 });
+  await clickHost("Засчитать этот ответ");
+  await until(async () => (await score()).data?.state?.result?.judged?.scores?.[teams[0]] === 100, WAIT, "ручной зачёт текста");
+  await screen.getByText("Засчитано", { exact: true }).waitFor({ timeout: WAIT });
+  await clickHost("Назад");
+  await until(async () => (await score()).data?.state?.stage === "question", WAIT, "возврат к ответам");
+  await assessed("Показать ответ", { 0: 0 });
+
+  await show("order");
+  const sorted = a.page.locator(".fr-reply__order li");
+  for (const [i, word] of ["Один", "Два", "Три"].entries()) {
+    for (let move = 0; move < 3 && !(await sorted.nth(i).innerText()).includes(word); move++) {
+      await a.page.getByRole("button", { name: "Выше: " + word, exact: true }).click();
+    }
+  }
+  await button(a, "Ответить").click();
+  await received(a);
+  await assessed("Показать ответ", { 0: 100 });
+
+  await show("pictures");
+  await a.page.getByRole("textbox", { name: "Ответ к картинке 1" }).fill("сосна");
+  await button(a, "Ответить").click();
+  await received(a);
+  await assessed("Показать ответ", { 0: 50 });
+
+  await show("number");
+  for (const [i, phone] of [a, b, c, d].entries()) {
+    await phone.page.locator(".fr-reply").getByRole("textbox").fill(["9", "11", "12", "14"][i]);
+    await button(phone, "Ответить").click(); await received(phone);
+  }
+  await assessed("Показать ответ", { 0: 100, 1: 100, 2: 30, 3: 0 });
+
+  await show("speed");
+  await button(a, "Синий").click(); await received(a);
+  await button(b, "Зелёный").click(); await received(b);
+  await assessed("Показать ответ", { 0: 100 });
+
+  await show("buzz");
+  await a.page.getByRole("button", { name: "Жми!", exact: true }).click({ timeout: WAIT });
+  await a.page.getByText("Ваше слово", { exact: true }).waitFor({ timeout: WAIT });
+  const bindingId = `${s.id}-flic-race`;
+  const bound = await api("PUT", `/api/sessions/${s.id}/hardware-bindings/${bindingId}`, host.cookie, {
+    source: "bluetooth", hardwareId: bindingId, participantId: teams[1], alias: "Голубая Flic",
+  });
+  if (bound.status !== 200 || bound.data?.id !== bindingId) throw new Error(`Flic в гонке не привязалась: HTTP ${bound.status}.`);
+  const pressed = await api("POST", `/api/sessions/${s.id}/hardware-buzz`, host.cookie, { bindingId, eventId: "stage3-race-01" });
+  check(pressed.data?.result === "sent", "сервер принял Flic в гонке", "Flic не попал в очередь");
+  await clickHost("Неверно");
+  await pult.getByText(/Отвечает.*Голубая Flic/).waitFor({ timeout: WAIT });
+  await b.page.getByText("Ваше слово", { exact: true }).waitFor({ timeout: WAIT });
+  await assessed("Верно", { 1: 100 });
+
+  for (const id of ["dance", "karaoke"]) {
+    await show(id);
+    await b.page.getByRole("button", { name: "Оценка 5", exact: true }).click();
+    await c.page.getByRole("button", { name: "Оценка 3", exact: true }).click();
+    await received(b); await received(c);
+    await assessed("Подвести оценки", { 0: 80 });
+  }
+
+  await show("battle", "ready");
+  await clickHost("Капитан выбирает соперника");
+  await a.page.locator(".fr-reply").getByRole("button", { name: /Кометы/ }).click({ timeout: WAIT });
+  await clickHost("Старт");
+  check(await b.page.locator(".fr-reply").count() === 0, "участники батла не голосуют за себя");
+  await member.page.locator(".fr-reply").getByRole("button", { name: /Искры/ }).click({ timeout: WAIT });
+  await d.page.locator(".fr-reply").getByRole("button", { name: /Кометы/ }).click({ timeout: WAIT });
+  await received(member); await received(d);
+  check(!(await score()).data?.state?.result?.battleTally, "текущие голоса не публикуются до закрытия");
+  await clickHost("Подвести голосование");
+  await assessed("Поровну", { 0: 25, 1: 25 });
+  ok("в браузере работают шесть типов с автооценкой, очередь «Кто первый», оценки танца и караоке и личные голоса батла");
 }
 
 // ---------------------------------------------------------------- запуск
@@ -706,7 +856,7 @@ try {
   }
   if (!host) throw new Error("ведущий не вошёл");
   const scenarios = CHECK === "roulette"
-    ? [["Рулетка — полный ход команды", rouletteTurnScenario]]
+    ? [["Рулетка — полный ход команды", rouletteTurnScenario], ["Рулетка — ответы и начисление", rouletteStage3Scenario]]
     : CHECK === "matrix"
     ? [["Командные действия", interactionScenario], ["Лото", lottoScenario], ["Матрица механик", matrixScenario]]
     : CHECK === "interactions"
@@ -735,7 +885,7 @@ say(`\nИтог: ${problems.length === 0 ? "✅ всё прошло" : `❌ пр
 writeFileSync(join(SHOTS, "report.json"), JSON.stringify({ base: BASE, phones: PHONES, at: new Date().toISOString(), ok: problems.length === 0, problems, report }, null, 2));
 if (process.env.GITHUB_ACTIONS === "true") {
   const title = CHECK === "roulette" ? "Рулетка судьбы" : "Командное лобби";
-  const scenario = CHECK === "roulette" ? "два круга" : CHECK === "full" ? `${PHONES} телефонов` : "действия и матрица";
+  const scenario = CHECK === "roulette" ? "два круга и типы заданий" : CHECK === "full" ? `${PHONES} телефонов` : "действия и матрица";
   const text = [`${problems.length ? "❌" : "✅"} ${title} · ${scenario}`, ...problems.slice(0, 20).map((p) => `• ${p}`)].join("\n");
   console.log(`::${problems.length ? "error" : "notice"} title=${title}::${text.replace(/%/g, "%25").replace(/\n/g, "%0A")}`);
 }

@@ -69,7 +69,9 @@ export function programFromCalc(text: string): EventProgram | null {
     .sort((a, b) => a.at - b.at)
     .map((x) => x.f as string);
   const ext = /продление:?\s*(30 мин|1,5 ч|1 ч|2 ч)/i.exec(rest)?.[1] ?? "";
-  const duration = /≈\s*\d+(?:,\d+)?\s*[–-]\s*\d+(?:,\d+)?\s*час[а-яё]*/i.exec(rest)?.[0].replace(/\s+/g, " ") ?? "";
+  const range = /≈\s*\d+(?:,\d+)?\s*[–-]\s*\d+(?:,\d+)?\s*час[а-яё]*/i.exec(rest)?.[0];
+  const exact = /^Длительность:[ \t]*(\d{1,2}[ \t]+час(?:а|ов)?)[ \t]*$/im.exec(rest)?.[1];
+  const duration = (range ?? exact ?? "").replace(/\s+/g, " ");
   return cleanProgram({ formats: found, extension: ext, addons, duration });
 }
 

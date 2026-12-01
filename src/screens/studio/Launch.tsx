@@ -22,6 +22,7 @@ import { LoadFailed, Message, Pending } from "../../components/Status";
 import { TopBar } from "../../components/TopBar";
 import { getMechanic, launchBlocked, mechanicTitle, validateGame } from "../../mechanics/registry";
 import { EVENING_MECHANIC } from "../../core/program";
+import { NO_MANAGED_TEAM_LOBBY } from "../../core/teamFormation";
 import { prepWarning, templateBlocks } from "../../core/eveningPrep";
 import { NOT_IN_EVENING, parseEvening } from "../../mechanics/evening/content";
 import { getTheme, THEME_HINTS, themesForRating, themeStyle } from "../../themes/registry";
@@ -38,9 +39,6 @@ const SCREEN_MODES: Array<{ id: ScreenMode; title: string; hint: string }> = [
   { id: "laptop", title: "С экраном зала", hint: "Ноутбук, планшет или телевизор показывают вопросы, телефон — пульт." },
   { id: "none", title: "Без экрана", hint: "Вопросы на телефонах гостей, вы читаете вслух." },
 ];
-
-/** Где управляемое лобби не включается (ТЗ 11): «Олимп» — запрет владельца. */
-const NO_TEAM_LOBBY = new Set(["olymp"]);
 
 const PLAY_MODES: Array<{ id: PlayMode; title: string; hint: string }> = [
   { id: "solo", title: "Каждый сам за себя", hint: "Каждый гость играет со своего телефона." },
@@ -227,7 +225,7 @@ function LaunchForm({ game, profile, blocks }: { game: Game; profile: UserProfil
   const [themeId, setThemeId] = useState(standalone?.themeId ?? getTheme(game.themeId).id);
   const [branding, setBranding] = useState<SessionBranding | null>(null);
   const [formation, setFormation] = useState<FormationChoice>(DEFAULT_FORMATION);
-  const lobbyMechanic = !(blocks ?? [game]).some((g) => NO_TEAM_LOBBY.has(g.mechanic));
+  const lobbyMechanic = !(blocks ?? [game]).some((g) => NO_MANAGED_TEAM_LOBBY.has(g.mechanic));
   const managed = teamLobbyAvailable && lobbyMechanic && playMode === "teams" && formation.mode !== "legacy";
   const pickBranding = useCallback((b: SessionBranding | null) => setBranding(b), []);
   const previewTheme = brandTheme(getTheme(themeId), branding);
@@ -320,7 +318,15 @@ function LaunchForm({ game, profile, blocks }: { game: Game; profile: UserProfil
             </label>
           ))}
         </fieldset>
-        {teamLobbyAvailable && lobbyMechanic && playMode === "teams" && <TeamFormationPicker value={formation} onChange={setFormation} />}
+        {teamLobbyAvailable && lobbyMechanic && playMode === "teams" && (
+          <>
+            <TeamFormationPicker value={formation} onChange={setFormation} />
+            <p className="muted small">
+              {blocks && "Команды, капитаны и QR-код общие для всех блоков. Очки блоков складываются в итог вечера. "}
+              <Link to="/studio/guide#teams">Как провести игру с командами</Link>
+            </p>
+          </>
+        )}
         {/* У самостоятельной игры («Олимп») свой вид — выбирать оформление не нужно. */}
         {!standalone && (
           <>

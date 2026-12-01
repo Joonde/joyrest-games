@@ -21,6 +21,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Fold } from "../../components/Fold";
 import { TopBar } from "../../components/TopBar";
 import { draftRestoreMode, dropDraft, readDraft, useAutosave, type Draft, type SaveStatus } from "../../components/useAutosave";
+import { NO_MANAGED_TEAM_LOBBY } from "../../core/teamFormation";
 import { gameMediaIds, stepsLabel, getMechanic, mechanicTitle, supportedPlayMode, validateGame } from "../../mechanics/registry";
 import { getTheme, THEME_HINTS, themesForRating } from "../../themes/registry";
 
@@ -657,6 +658,15 @@ function Editor({ initial, profile }: { initial: Game; profile: UserProfile }) {
               <span>Пульт, что видят гости, как объяснить правила</span>
             </span>
           </Link>
+          {mechanic?.supports.teams && !NO_MANAGED_TEAM_LOBBY.has(game.mechanic) && (
+            <Link className="guide-pins__item" to="/studio/guide#teams">
+              <span className="guide-pins__icon" aria-hidden="true">👥</span>
+              <span className="guide-pins__text">
+                <strong>Как играть с командами</strong>
+                <span>Сбор команд, капитаны, опоздавшие</span>
+              </span>
+            </Link>
+          )}
         </div>
       </nav>
 

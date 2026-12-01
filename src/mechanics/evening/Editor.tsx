@@ -1,6 +1,6 @@
 // Конструктор «Мероприятия из блоков»: 1–5 игр по порядку, готовые программы, добавление из своих игр и библиотеки.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Fold } from "../../components/Fold";
 import { blockPrepOf, prepTitle, templateBlocks } from "../../core/eveningPrep";
 import { editorGuideFor } from "../../core/editorGuideSkip";
@@ -124,6 +124,10 @@ export function EveningEditor({ gameId, content, onChange, editable, scope, game
         <p className="muted small">
           От 1 до {PROGRAM_LIMITS.maxBlocks} игр подряд по одному коду: гости входят один раз. После каждого блока на экране — его победители и общий
           счёт вечера, а «Начать блок» на пульте переключает экран и телефоны на следующую игру. В конце — награждение по сумме всех блоков.
+        </p>
+        <p className="muted small">
+          Чтобы провести вечер командами, выберите игры с командным режимом во всех блоках. На запуске соберите команды один раз. Гости и капитаны
+          продолжат играть в следующем блоке с того же телефона. <Link to="/studio/guide#teams">Инструкция для ведущего</Link>
         </p>
         {blocks.length === 0 && <p className="muted">Добавьте игры ниже или возьмите готовую программу.</p>}
         <ol className="ev-edit">

@@ -2,23 +2,23 @@ import { useEffect, useRef } from "react";
 import { playSound, stopFragment } from "../../components/live/sound";
 import { preloadTrack, useFragment } from "../../components/music/useFragment";
 import type { Session } from "../../data/types";
+import { taskAudioOf } from "./audio";
 import type { RouletteTask } from "./content";
 import type { RouletteResult } from "./logic";
 
 export function useTaskMusic(session: Session, task: RouletteTask | undefined, result: RouletteResult) {
-  const { phase, stage, startedAt, step } = session.state;
+  const { phase, startedAt, step } = session.state;
   const clip = task?.clip;
   const answer = task?.answerMusic;
   const enabled = phase === "playing" && !session.state.slide && !session.state.peek;
   const judged = enabled && result.mode === "judged" ? result.judged?.decision ?? null : null;
-  const won = judged === "accepted";
-  const playingTask = enabled && result.mode === "task" && (stage === "question" || Boolean(result.pause)) &&
-    !result.choosingOpponent && !result.battleTally && task?.video.source === "none";
-  const outro = won ? answer : null;
-  const chorus = won && !outro && clip?.trackId && clip.chorusStart !== null ? clip : null;
+  const source = taskAudioOf(session, task, result);
+  const playingTask = source === "question";
+  const outro = source === "answer" ? answer : null;
+  const chorus = source === "chorus" ? clip : null;
   const trackId = outro?.trackId ?? (chorus || playingTask ? clip?.trackId ?? null : null);
   const scope = `${session.id}:${session.program?.index ?? 0}:${step}`;
-  const playKey = trackId ? `${scope}:${won ? "answer" : startedAt}` : null;
+  const playKey = trackId ? `${scope}:${playingTask ? startedAt : "answer"}` : null;
   const decisionKey = judged ? `${scope}:${judged}` : null;
   const before = useRef(decisionKey);
 

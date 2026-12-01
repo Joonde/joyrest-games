@@ -1,5 +1,6 @@
 // «Рулетка судьбы»: экран зала и телефоны.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { playSound } from "../../components/live/sound";
 import { BoardView } from "../../components/live/BoardView";
 import { useServerNow } from "../../components/live/useServerNow";
 import { MediaImage } from "../../components/media/MediaImage";
@@ -44,6 +45,19 @@ function Wheel({ session, content, r }: { session: Session; content: RouletteCon
   const angle = r.spin && r.mode === "spinning" && session.state.startedAt !== null
     ? reduceMotion ? r.spin.angle : wheelRotation(r.spin, now - session.state.startedAt)
     : 0;
+  const ticking = r.mode === "spinning" && !reduceMotion && r.sectors.length > 1 ? r.spin?.id : null;
+  const sector = Math.floor(angle * r.sectors.length / 360);
+  const lastTick = useRef({ spin: ticking, sector, at: 0 });
+  useEffect(() => {
+    const last = lastTick.current;
+    const at = performance.now();
+    if (ticking && ticking === last.spin && sector !== last.sector && at - last.at >= 90) {
+      playSound("tick");
+      lastTick.current = { spin: ticking, sector, at };
+    } else if (ticking !== last.spin) {
+      lastTick.current = { spin: ticking, sector, at: 0 };
+    }
+  }, [sector, ticking]);
   return <WheelFace content={content} sectors={r.sectors} angle={angle} />;
 }
 

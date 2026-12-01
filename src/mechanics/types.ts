@@ -162,6 +162,8 @@ export interface Mechanic<Content, AnswerValue, S extends Step = Step> {
    * (лобби, перерыв, музыка момента) на её экране не играет. Музыка ведущего с пульта — как обычно.
    */
   ownMusic?: boolean;
+  /** На время медиа игры приглушить встроенную музыку и фоновый трек ведущего. */
+  takesAudio?: (session: Session, content: Content) => boolean;
   /**
    * Нарисованный фон экрана зала во время игры (Figma AI, `public/covers/art/web/<имя>.webp`), только в базовых
    * темах JoyRest — сезонные и праздничные темы остаются со своим живым фоном. null — без фона.

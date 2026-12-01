@@ -1,3 +1,4 @@
+import { rouletteTakesAudio } from "./audio";
 import type { Mechanic } from "../types";
 import { createRoulette, mediaIds, parseRoulette, type RouletteContent } from "./content";
 import { RouletteEditorLazy } from "./editor/lazy";
@@ -29,5 +30,6 @@ export const roulette: Mechanic<RouletteContent, RouletteAnswerValue> = {
   validate: validateRoulette,
   // Счётчик «Ответили» пишет сама игра: только те, кто отвечает на текущем этапе (п. 1).
   ownAnswered: true,
+  takesAudio: rouletteTakesAudio,
   preview: { driver: roulettePreview, teams: 3, limit: 240 },
 };

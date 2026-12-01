@@ -4,6 +4,7 @@ import { applyChange, meetsExpect, secondsLeft, startState } from "../../core/se
 import type { Answer, Participant, Session, SessionChange } from "../../data/types";
 import { runPreview } from "../preview";
 import { parseRoulette } from "./content";
+import { rouletteTakesAudio, taskAudioOf } from "./audio";
 import { DEMO_ROULETTE } from "./demo";
 import { parseRouletteResult } from "./logic";
 import { roulettePreview } from "./preview";
@@ -115,6 +116,30 @@ describe("рулетка: вращение и ход команды", () => {
     const shown = apply(spinning, openSpunTask(spinning), 2_500 + duration);
     expect(shown.state.startedAt).toBeNull();
     expect(parseRouletteResult(shown.state.result).spin?.introUntil).toBe(2_500 + duration + 2_000);
+  });
+
+  it("сохраняет приоритет медиа при вращении и ответе, а слайды возвращают фон", () => {
+    const ready = readyForSpin();
+    expect(rouletteTakesAudio(ready, content)).toBe(false);
+    const spinning = apply(ready, startSpin(ready, content, "тест звука"), 2_500);
+    expect(rouletteTakesAudio(spinning, content)).toBe(true);
+    const shown = showTask();
+    const speaking = apply(shown, startTurnTask(shown, content), 10_000);
+    const r = parseRouletteResult(speaking.state.result);
+    const task = currentTask(content, r)!;
+    const multimedia = {
+      ...task,
+      video: { source: "file" as const, name: "video.webm", url: "" },
+      clip: { ...task.clip, trackId: "question", chorusStart: 10 },
+      answerMusic: { trackId: "answer", start: 0, length: 10, fadeIn: 0, fadeOut: 0 },
+    };
+    expect(taskAudioOf(speaking, multimedia, r)).toBe("video");
+    expect(taskAudioOf(speaking, { ...multimedia, video: task.video }, r)).toBe("question");
+    expect(taskAudioOf({ ...speaking, state: { ...speaking.state, peek: "total" } }, multimedia, r)).toBeNull();
+    const judged = apply(speaking, judgeTurn(speaking, content, "accepted", []), 11_000);
+    const judgedResult = parseRouletteResult(judged.state.result);
+    expect(taskAudioOf(judged, multimedia, judgedResult)).toBe("answer");
+    expect(taskAudioOf(judged, { ...multimedia, answerMusic: null }, judgedResult)).toBe("chorus");
   });
 
   it("снимает штраф только за обычное задание и возвращает очки при откате", () => {

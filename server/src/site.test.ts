@@ -402,9 +402,8 @@ describe("тексты и устройство страницы", () => {
     expect(html).toContain('class="tg-card');
   });
 
-  it("свадьбы — только «скоро» на первом экране: ни варианта в заявке, ни карточки", () => {
+  it("свадьбы не предлагаются в заявке и на главной", () => {
     expect(html).not.toMatch(/<option>Свадьба/);
-    expect(html).toContain('<div class="tile tile--soon" aria-label="Свадьбы — скоро"><span class="soon-badge">Скоро</span>');
     expect(html).not.toContain("<h3>Свадьбы</h3>");
     expect(html).not.toContain('data-event-type="Свадьба"');
   });
@@ -467,7 +466,7 @@ describe("тексты и устройство страницы", () => {
     const text = visibleText();
     expect(text).toContain(EXTRA);
     expect(text.replace(EXTRA, "")).not.toMatch(/дидже|площадк|музыкант|подрядчик|кавер|квартет/i);
-    expect(text).toContain("JoyRest берёт на себя программу вашего праздника: ведущий, квизы, викторины и интерактивные игры-шоу под ваш формат — вам остаётся только прийти и радоваться.");
+    expect(text).toContain("Квизы, музыкальное лото и игры в формате телешоу для корпоративов и дней рождения в Москве и Подмосковье.");
     // Старый текст первого экрана сохранён рядом — вернётся вместе с услугами.
     expect(html).toContain("площадку, ведущего, диджея и музыкантов подбираем под ваш формат и бюджет");
     expect(html).not.toMatch(/фокусник|шоу-блок/i);
@@ -612,10 +611,9 @@ describe("тексты и устройство страницы", () => {
     expect(js).toContain("DeviceOrientationEvent.requestPermission === 'function'");
     expect(css).toMatch(/\.emblem-glint\{[^}]*animation: emblemGlint 5s/);
     expect(css).toMatch(/\.emblem-glow\{[^}]*animation: emblemGlow 5s/);
-    // Пока эмблема видна — логотип в шапке скрыт, место сохраняется (opacity/visibility, не display).
-    expect(css).toMatch(/header\.logo-hidden \.logo\{ opacity: 0;[^}]*visibility: hidden;/);
-    expect(css).not.toMatch(/logo-hidden[^{]*\{[^}]*display: none/);
-    expect(js).toContain("siteHeader.classList.toggle('logo-hidden', entries[0].isIntersecting)");
+    expect(html).toContain('<div class="hero__signature">');
+    expect(html).toContain('class="emblem-ru"');
+    expect(js).not.toContain("logo-hidden");
     expect(js).not.toContain("requestPermission()");
   });
 });

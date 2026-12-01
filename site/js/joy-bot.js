@@ -188,7 +188,7 @@
   });
   document.getElementById('joyHuman').addEventListener('click', function () { setOpen(false, true); });
 
-  // На телефоне кнопка не закрывает первый экран, калькулятор и форму заявки (как «Задать вопрос», .joy-fab.is-away).
+  // Плавающая кнопка не перекрывает первый экран, калькулятор и форму заявки.
   if ('IntersectionObserver' in window) {
     var visible = new Set();
     var observer = new IntersectionObserver(function (entries) {

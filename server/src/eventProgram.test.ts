@@ -66,8 +66,8 @@ describe("программа мероприятия из расчёта клие
     const want: Record<string, { formats: string[]; addons: string[]; duration: string }> = {
       joyrest: { formats: ["Квиз", "Игровой вечер"], addons: [], duration: "≈ 2,5–3 часа" },
       tvshow: { formats: ["Шоу-вечер"], addons: [], duration: "≈ 1,5–2 часа" },
-      nyshow: { formats: ["Шоу-вечер"], addons: ["Призы и медали"], duration: "≈ 1,5–2 часа" },
-      nyquiz: { formats: ["Квиз"], addons: ["Призы и медали"], duration: "≈ 1,5–2 часа" },
+      nyshow: { formats: ["Шоу-вечер"], addons: ["Призы и медали"], duration: "2 часа" },
+      nyquiz: { formats: ["Квиз"], addons: ["Призы и медали"], duration: "2 часа" },
       mix: { formats: ["Музыкальный"], addons: ["Танцевальная пауза"], duration: "≈ 1,5–2 часа" },
       mafia: { formats: ["Игровой вечер"], addons: ["Призы и медали"], duration: "≈ 1,5–2 часа" },
       // Детский — ровно 1,5 часа без «≈ …–…»: длительность ведущий видит в «до» мероприятия.
@@ -80,6 +80,8 @@ describe("программа мероприятия из расчёта клие
       // В Telegram для бизнеса такое сообщение — тоже заявка с сайта: клиент попадает в «Клиенты».
       expect(isCalcMessage(text), b.name).toBe(true);
     }
+    const legacy = P.bundleMessage("nyshow").replace("Длительность: 2 часа", "Длительность: ≈ 1,5–2 часа");
+    expect(programFromCalc(legacy)?.duration).toBe("≈ 1,5–2 часа");
     expect(isCalcMessage("🧮 Расчёт JoyRest\nПакет: Квиз")).toBe(true);
     expect(isCalcMessage("Здравствуйте, сколько стоит квиз?")).toBe(false);
   });

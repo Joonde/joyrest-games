@@ -30,6 +30,10 @@ import { actorOf, apiGuard, deviceCookie, identityOf, tokenHash, type Identity }
 import { canHardwareBuzz, canTeamMemberBuzz, type HardwareSource } from "../../src/core/hardware";
 import { snapshotContent } from "../../src/core/games";
 import { parseLotto } from "../../src/mechanics/lotto/content";
+import { parseRoulette } from "../../src/mechanics/roulette/content";
+import { parseRouletteResult, parseThemesAnswer } from "../../src/mechanics/roulette/logic";
+import { acceptsTaskAnswer, activeTeams } from "../../src/mechanics/roulette/tasks";
+import { currentTask } from "../../src/mechanics/roulette/turn";
 import { validMemberClaim } from "../../src/mechanics/lotto/logic";
 import { aggregateSuggestions, suggestionRule, suggestionValue } from "../../src/core/teamSuggestions";
 import { survivalEventFor, survivalSessionFor } from "./survivalPrivacy";
@@ -1872,6 +1876,22 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
         if (!race && recipient.captain_uid !== who.uid) {
           if (!teamLotto || !validMemberClaim(parseLotto(snapshotContent(fresh.game_snapshot)), pid, state, fresh.screen_mode, now(), body.value)) return undefined;
         }
+        if (fresh.mechanic === "roulette") {
+          const roulette = parseRouletteResult(state.result);
+          const content = parseRoulette(snapshotContent(fresh.game_snapshot));
+          const personal = recipient.kind === "player";
+          const team = personal ? recipient.team_id : pid;
+          if (!team) return undefined;
+          if (roulette.mode === "themes") {
+            if (personal || !parseThemesAnswer(body.value, content)) return undefined;
+          } else if (roulette.mode === "spin") {
+            if (personal || team !== roulette.turn?.team || !isRecord(body.value) || body.value.spin !== true) return undefined;
+          } else {
+            const task = currentTask(content, roulette);
+            const teams = activeTeams(roulette.order, normalizeBoard(fresh.leaderboard));
+            if (roulette.mode !== "task" || !task || !acceptsTaskAnswer(task, roulette, teams, team, personal, body.value)) return undefined;
+          }
+        }
         const buzzAuthor = race && author ? `Нажал(а) ${author.name}` : null;
         // Шаг, где ответ можно менять (ночь «Мафии»: семья договаривается) — ведущий отметил `result.changeable`.
         if (!race && !teamLotto && answersChangeable(fresh.state)) {
@@ -1924,6 +1944,8 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       if (!row) return fail(reply, 404, "not-found");
       // Ответы видит пульт; телефон — свой ответ или ответ своей команды.
       const mine = await loadParticipant(session.id, who.uid);
+      if (session.mechanic === "roulette" && isRecord(row.value) && typeof row.value.vote === "string" &&
+        session.host_id !== who.uid && row.uid !== who.uid) return fail(reply, 404, "not-found");
       const allowed = permissions.canReadAnswer(who.uid, { hostId: session.host_id }, { uid: row.uid, pid: row.pid }, mine ? { teamId: mine.team_id } : null);
       return allowed ? answerOf(row) : fail(reply, 404, "not-found");
     });

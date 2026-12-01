@@ -1,11 +1,12 @@
 import { makeBefore, parseBefore } from "../../core/backStack";
-import { isBuzz } from "../../core/buzz";
+import { buzzOrder, buzzRight, buzzWrong, EMPTY_BUZZ, isBuzz, syncBuzz } from "../../core/buzz";
 import { startPodium } from "../../core/podium";
-import { answerDeadline, answersMark, resultKey } from "../../core/session";
+import { answerDeadline, answersMark, MAX_SCORE_DELTA, resultKey } from "../../core/session";
 import type { Answer, Participant, Session, SessionChange } from "../../data/types";
 import { themeById, type RouletteContent, type RouletteTask } from "./content";
 import { LOG_LIMIT, parseRouletteResult, PERMANENT_KEYS, queueWithLate, type LogEntry, type RouletteResult, type SpinRecord } from "./logic";
 import { pickTask, seededRandom, spinOutcome, type Fallback } from "./spin";
+import { activeTeams, automaticTask, battleVotes, ratingScore, taskScores, validTaskAnswers } from "./tasks";
 
 export type TaskDecision = "accepted" | "rejected" | "skipped" | "removed";
 
@@ -82,7 +83,7 @@ function availableTurn(session: Session, r: RouletteResult): boolean {
 
 export function replaceTurnTask(session: Session, content: RouletteContent, seed: string): SessionChange | null {
   const r = parseRouletteResult(session.state.result);
-  if (!availableTurn(session, r) || session.state.stage !== "ready" || !r.turn || !r.spin || r.spin.replaced || r.pause) return null;
+  if (!availableTurn(session, r) || session.state.stage !== "ready" || !r.turn || !r.spin || r.spin.replaced || r.pause || r.choosingOpponent || r.battleTally || session.state.startedAt !== null) return null;
   const theme = themeById(content, r.spin.themeId);
   if (!theme) return null;
   const picked = pickTask(content, theme, {
@@ -91,15 +92,17 @@ export function replaceTurnTask(session: Session, content: RouletteContent, seed
   }, seededRandom(seed));
   if (!picked || picked.task.id === r.spin.taskId) return null;
   const spin = { ...r.spin, taskId: picked.task.id, rarity: picked.rarity, replaced: true };
-  return { state: { result: { ...recordTask(r, spin, picked.played, "replace", picked.fallbacks) } }, expect: turnExpect(session) };
+  return { state: { result: { ...recordTask(r, spin, picked.played, "replace", picked.fallbacks), opponent: null, buzz: null } }, expect: turnExpect(session) };
 }
 
 export function startTurnTask(session: Session, content: RouletteContent): SessionChange | null {
   const r = parseRouletteResult(session.state.result);
   const task = currentTask(content, r);
-  if (!task || !availableTurn(session, r) || session.state.stage !== "ready" || r.pause) return null;
+  if (!task || !availableTurn(session, r) || session.state.stage !== "ready" || r.pause || r.battleTally) return null;
+  if (task.kind === "battle" && !battlePair(session, r)) return null;
   return {
-    state: { stage: "question", startedAt: "server", timeLimit: task.seconds || null, revealed: false },
+    state: { stage: "question", startedAt: "server", timeLimit: task.seconds || null, revealed: false,
+      result: { ...r, buzz: task.kind === "buzz" ? EMPTY_BUZZ : null } },
     expect: turnExpect(session),
   };
 }
@@ -130,26 +133,161 @@ export function resumeTurnTask(session: Session, now: number): SessionChange | n
 
 export function judgeTurn(session: Session, content: RouletteContent, decision: TaskDecision, answers: readonly Answer[]): SessionChange | null {
   const r = parseRouletteResult(session.state.result);
-  const { phase, stage, step } = session.state;
+  const { phase, stage } = session.state;
   const team = r.turn?.team;
   if (phase !== "playing" || !team || r.mode === "themes" || r.mode === "judged") return null;
   const exists = session.leaderboard[team]?.kind === "team";
   const task = currentTask(content, r);
   if (decision === "removed") {
     if (exists) return null;
-  } else if (!exists || r.mode !== "task" || stage !== "question" || !task) return null;
+  } else if (!exists || r.mode !== "task" || !task ||
+    (stage !== "question" && !(stage === "ready" && decision === "skipped" && task.kind === "battle"))) return null;
   const earned = decision === "accepted" && task?.kind !== "bonus" ? (task?.points ?? 0) : 0;
   const extra = decision === "accepted" && task?.kind === "bonus" && task.effect === "extraSpin" && r.turn?.extra === false;
+  return settleTurn(session, r, task, decision, answers, earned ? { [team]: earned } : {}, extra);
+}
+
+function settleTurn(session: Session, r: RouletteResult, task: RouletteTask | undefined, decision: TaskDecision, answers: readonly Answer[],
+  scores: Record<string, number>, extra = false, votes?: Record<string, number>): SessionChange {
+  const team = r.turn!.team;
   return {
     state: {
-      stage: "reveal", revealed: true, answered: 0,
-      result: {
-        ...r, mode: "judged", judged: { decision, earned, extra },
+      stage: "reveal", revealed: true,
+      result: { ...r, mode: "judged", judged: { decision, earned: scores[team] ?? 0, extra, scores, votes },
         lastRarity: task ? { ...r.lastRarity, [team]: task.rarity } : r.lastRarity,
-      },
+        lastOpponents: r.opponent ? { ...r.lastOpponents, [team]: r.opponent } : r.lastOpponents },
     },
-    addScore: earned === 0 ? undefined : { [team]: earned },
-    expect: { ...turnExpect(session), answers: answersMark(step, answers) },
+    addScore: scores,
+    expect: { ...turnExpect(session), answers: answersMark(session.state.step, answers) },
+  };
+}
+
+export function autoJudge(session: Session, content: RouletteContent, answers: readonly Answer[]): SessionChange | null {
+  const r = parseRouletteResult(session.state.result);
+  const task = currentTask(content, r);
+  if (!task || !availableTurn(session, r) || !r.turn || session.state.stage !== "question") return null;
+  const order = activeTeams(r.order, session.leaderboard);
+  const scores = automaticTask(task) ? taskScores(task, r, session.state, order, answers)
+    : (task.kind === "dance" || task.kind === "karaoke") && task.rate === "captains"
+      ? { [r.turn.team]: ratingScore(task, r, session.state, order, answers) } : null;
+  return scores && settleTurn(session, r, task, Object.values(scores).some((n) => n > 0) ? "accepted" : "rejected", answers, scores);
+}
+
+export function battlePair(session: Session, r: RouletteResult): [string, string] | null {
+  const team = r.turn?.team;
+  const opponent = r.opponent;
+  return team && opponent && team !== opponent && activeTeams(r.order, session.leaderboard).includes(opponent) ? [team, opponent] : null;
+}
+
+export function setBattleOpponent(session: Session, content: RouletteContent, opponent: string | null, answers: readonly Answer[] = []): SessionChange | null {
+  const r = parseRouletteResult(session.state.result);
+  const task = currentTask(content, r);
+  if (!task || task.kind !== "battle" || !availableTurn(session, r) || !r.turn || r.pause || (r.battleTally && battlePair(session, r))) return null;
+  const order = activeTeams(r.order, session.leaderboard);
+  const own = r.turn.team;
+  const picking = session.state.stage === "question" && r.choosingOpponent;
+  const lostOpponent = session.state.stage === "question" && !r.choosingOpponent && !battlePair(session, r);
+  if (session.state.stage !== "ready" && !picking && !lostOpponent) return null;
+  if (opponent === null) {
+    if (task.opponent !== "captain" || battlePair(session, r) || picking || order.length < 2) return null;
+    return {
+      state: { stage: "question", startedAt: "server", timeLimit: null, answered: 0, result: { ...r, choosingOpponent: true, opponent: null } },
+      expect: turnExpect(session),
+    };
+  }
+  if (opponent === own || !order.includes(opponent)) return null;
+  return {
+    state: { stage: "ready", startedAt: null, timeLimit: null, answered: 0, result: { ...r, choosingOpponent: false, opponent, battleTally: null } },
+    expect: { ...turnExpect(session), ...(picking ? { answers: answersMark(session.state.step, answers) } : {}) },
+  };
+}
+
+export function chooseRandomOpponent(session: Session, seed: string): string | null {
+  const r = parseRouletteResult(session.state.result);
+  if (!r.turn) return null;
+  const team = r.turn.team;
+  const candidates = activeTeams(r.order, session.leaderboard).filter((id) => id !== team);
+  const fresh = candidates.filter((id) => id !== r.lastOpponents?.[team]);
+  const pool = fresh.length ? fresh : candidates;
+  return pool[Math.floor(seededRandom(seed)() * pool.length)] ?? null;
+}
+
+export function battleUsesVote(session: Session, task: RouletteTask, r: RouletteResult, participants: readonly Participant[]): boolean {
+  const pair = battlePair(session, r);
+  if (!pair || task.judge === "host") return false;
+  const neutral = activeTeams(r.order, session.leaderboard).filter((id) => !pair.includes(id));
+  return task.judge === "hall" ? participants.some((p) => p.kind === "player" && p.teamId && neutral.includes(p.teamId)) : neutral.length > 0;
+}
+
+export function closeBattle(session: Session, content: RouletteContent, answers: readonly Answer[], participants: readonly Participant[], pick?: "split" | string): SessionChange | null {
+  const r = parseRouletteResult(session.state.result);
+  const task = currentTask(content, r);
+  const pair = battlePair(session, r);
+  const stage = session.state.stage;
+  if (task?.kind !== "battle" || !availableTurn(session, r) || !pair || r.choosingOpponent ||
+    (stage !== "question" && (stage !== "ready" || !r.battleTally))) return null;
+  const [a, b] = pair;
+  const voted = battleUsesVote(session, task, r, participants);
+  if (r.battleTally || !voted) {
+    if (!pick || (pick !== "split" && !pair.includes(pick))) return null;
+    const scores = pick === "split" ? { [a]: Math.floor(task.points / 2), [b]: Math.floor(task.points / 2) } : { [pick]: task.points };
+    return settleTurn(session, r, task, "accepted", answers, scores, false, r.battleTally ?? undefined);
+  }
+  if (pick) return null;
+  const votes = battleVotes(task, r, session.state, activeTeams(r.order, session.leaderboard), answers, participants);
+  if (votes[a] === votes[b]) return {
+    state: { stage: "ready", result: { ...r, battleTally: votes } },
+    expect: { ...turnExpect(session), answers: answersMark(session.state.step, answers) },
+  };
+  return settleTurn(session, r, task, "accepted", answers, { [(votes[a] ?? 0) > (votes[b] ?? 0) ? a : b]: task.points }, false, votes);
+}
+
+export function updateTaskBuzz(session: Session, content: RouletteContent, answers: readonly Answer[], verdict?: "right" | "wrong" | "close"): SessionChange | null {
+  const r = parseRouletteResult(session.state.result);
+  const task = currentTask(content, r);
+  if (task?.kind !== "buzz" || !availableTurn(session, r) || session.state.stage !== "question") return null;
+  const valid = validTaskAnswers(task, r, session.state, activeTeams(r.order, session.leaderboard), answers);
+  const base = r.buzz ?? EMPTY_BUZZ;
+  const fresh = syncBuzz(base, buzzOrder(valid, session.state.step), valid, session.state.step);
+  const buzz = fresh ?? base;
+  if (verdict === "right" && buzz.current && buzz.current === base.current) {
+    return settleTurn(session, { ...r, buzz: buzzRight(buzz) }, task, "accepted", answers, { [buzz.current]: task.points });
+  }
+  if (verdict === "close") return settleTurn(session, { ...r, buzz }, task, "rejected", answers, {});
+  const next = verdict === "wrong" && buzz.current && buzz.current === base.current ? buzzWrong(buzz) : verdict ? null : fresh;
+  return next ? {
+    state: { answered: valid.length, result: { ...r, buzz: next } },
+    expect: { ...turnExpect(session), ...(verdict ? { answers: answersMark(session.state.step, answers) } : {}) },
+  } : null;
+}
+
+export function adjustTurnScore(session: Session, team: string, value: number): SessionChange | null {
+  const r = parseRouletteResult(session.state.result);
+  if (r.mode !== "judged" || !r.judged || r.judged.decision === "removed" || session.state.phase !== "playing" ||
+    session.state.stage !== "reveal" || !activeTeams(r.order, session.leaderboard).includes(team) ||
+    !Number.isInteger(value) || value < 0 || value > MAX_SCORE_DELTA) return null;
+  const previous = r.judged.scores ?? (r.turn ? { [r.turn.team]: r.judged.earned } : {});
+  const delta = value - (previous[team] ?? 0);
+  return delta === 0 ? null : {
+    state: { result: { ...r, judged: { ...r.judged, scores: { ...previous, [team]: value } } } },
+    addScore: { [team]: delta }, expect: turnExpect(session),
+  };
+}
+
+export function acceptOpenAnswer(session: Session, content: RouletteContent, answers: readonly Answer[]): SessionChange | null {
+  const r = parseRouletteResult(session.state.result);
+  const task = currentTask(content, r);
+  const team = r.turn?.team;
+  if (task?.kind !== "open" || !team || r.judged?.decision !== "rejected" || r.mode !== "judged" ||
+    session.state.phase !== "playing" || session.state.stage !== "reveal") return null;
+  const order = activeTeams(r.order, session.leaderboard);
+  if (!validTaskAnswers(task, r, session.state, order, answers).some((a) => a.pid === team)) return null;
+  const change = adjustTurnScore(session, team, task.points);
+  const adjusted = parseRouletteResult(change?.state?.result ?? session.state.result).judged!;
+  return {
+    ...change,
+    state: { result: { ...r, judged: { ...adjusted, decision: "accepted" } } },
+    expect: { ...turnExpect(session), answers: answersMark(session.state.step, answers) },
   };
 }
 
@@ -175,7 +313,7 @@ export function nextTurn(session: Session, content: RouletteContent, participant
   return {
     state: {
       step: step + 1, stage: "question", startedAt: "server", timeLimit: null, revealed: false, answered: 0,
-      result: { ...r, order, mode: "spin", turn: { n: turn.n + 1, round, team, extra: hasExtra }, spin: null, pause: null, pauses: [], judged: null, before },
+      result: { ...r, order, mode: "spin", turn: { n: turn.n + 1, round, team, extra: hasExtra }, spin: null, pause: null, pauses: [], judged: null, opponent: null, choosingOpponent: false, battleTally: null, buzz: null, before },
     },
     expect: turnExpect(session),
   };
@@ -186,11 +324,11 @@ export function backTurn(session: Session): { change: SessionChange; clearAnswer
   const { phase, stage, step } = session.state;
   if (phase !== "playing") return null;
   if (stage === "reveal" && r.mode === "judged" && r.turn && r.judged && r.judged.decision !== "removed") {
-    const earned = r.judged.earned;
+    const scores = r.judged.scores ?? { [r.turn.team]: r.judged.earned };
     return {
       change: {
-        state: { stage: "question", revealed: false, result: { ...r, mode: "task", judged: null } },
-        addScore: earned ? { [r.turn.team]: -earned } : undefined,
+        state: { stage: "question", revealed: false, result: { ...r, mode: "task", judged: null, battleTally: null, buzz: r.buzz ? { ...r.buzz, winner: null } : null } },
+        addScore: Object.fromEntries(Object.entries(scores).map(([id, points]) => [id, -points])),
         expect: turnExpect(session),
       },
     };

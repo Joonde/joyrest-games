@@ -2,6 +2,7 @@
 // «К колесу» и «Назад» к выбору тем. Вращение, задание, итог, пауза и «Назад» хода — следующие этапы.
 //
 // Шаги платформы (Р-1): шаг 0 — выбор тем; каждый ход команды — два шага (вращение и задание).
+import { parseBuzz, type BuzzState } from "../../core/buzz";
 import { leaderboardAdditions, scoringParticipants } from "../../core/leaderboard";
 import { answersMark, resultKey } from "../../core/session";
 import type { Answer, Participant, Session, SessionChange } from "../../data/types";
@@ -74,7 +75,13 @@ export interface RouletteResult {
   lastRarity: Record<string, Rarity>;
   pause?: { at: number; leftMs: number } | null;
   pauses?: Array<{ from: number; to: number }>;
-  judged?: { decision: "accepted" | "rejected" | "skipped" | "removed"; earned: number; extra: boolean } | null;
+  choosingOpponent?: boolean;
+  opponent?: string | null;
+  lastOpponents?: Record<string, string>;
+  battleTally?: Record<string, number> | null;
+  buzz?: BuzzState | null;
+  judged?: { decision: "accepted" | "rejected" | "skipped" | "removed"; earned: number; extra: boolean;
+    scores?: Record<string, number>; votes?: Record<string, number> } | null;
   /** Снимок для «Назад» без постоянных частей (Р-41). */
   before: Record<string, unknown> | null;
 }
@@ -154,6 +161,10 @@ export function parseRouletteResult(raw: unknown): RouletteResult {
   const paused = rec(d.pause);
   const judged = rec(d.judged);
   const decision = judged.decision;
+  const teamValues = (value: unknown) => Object.entries(rec(value)).filter(([id]) => ID.test(id)).slice(0, MAX_TEAMS);
+  const numbers = (value: unknown): Record<string, number> => Object.fromEntries(
+    teamValues(value).filter((entry): entry is [string, number] => typeof entry[1] === "number" && Number.isFinite(entry[1])),
+  );
   return {
     mode,
     changeable: d.changeable === true,
@@ -174,8 +185,16 @@ export function parseRouletteResult(raw: unknown): RouletteResult {
       return typeof pause.from === "number" && typeof pause.to === "number" && pause.to >= pause.from
         ? [{ from: pause.from, to: pause.to }] : [];
     }) : [],
+    choosingOpponent: d.choosingOpponent === true,
+    opponent: typeof d.opponent === "string" && ID.test(d.opponent) ? d.opponent : null,
+    lastOpponents: Object.fromEntries(teamValues(d.lastOpponents).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string" && ID.test(entry[1]))),
+    battleTally: d.battleTally == null ? null : numbers(d.battleTally),
+    buzz: d.buzz == null ? null : parseBuzz(d.buzz),
     judged: decision === "accepted" || decision === "rejected" || decision === "skipped" || decision === "removed"
-      ? { decision, earned: Math.max(0, num(judged.earned, 0)), extra: judged.extra === true } : null,
+      ? { decision, earned: Math.max(0, num(judged.earned, 0)), extra: judged.extra === true,
+        ...(judged.scores == null ? {} : { scores: numbers(judged.scores) }),
+        ...(judged.votes == null ? {} : { votes: numbers(judged.votes) }) } : null,
     before: Object.keys(before).length > 0 ? before : null,
   };
 }

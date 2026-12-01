@@ -137,3 +137,33 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+.fr-reply {
+  display: grid;
+  gap: .6rem;
+  min-width: 0;
+  padding: .8rem;
+}
+
+.fr-reply__rating, .fr-reply__order .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+}
+
+.fr-reply__order {
+  display: grid;
+  gap: .7rem;
+  padding-inline-start: 1.4rem;
+  margin: 0;
+}
+
+.fr-reply img { width: min(100%, 12rem); height: auto; object-fit: contain; }
+.fr-task__pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: .8rem;
+  margin: 0;
+  padding-inline-start: 1.1rem;
+}
+.fr-task__pictures img { width: 100%; max-height: 23vh; object-fit: contain; }

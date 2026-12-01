@@ -1,18 +1,22 @@
 // «Рулетка судьбы»: экран зала и телефоны.
 import { useEffect, useState } from "react";
 import { useServerNow } from "../../components/live/useServerNow";
+import { MediaImage } from "../../components/media/MediaImage";
 import { NameText } from "../../components/NameText";
 import { pointsLabel } from "../../core/results";
-import { secondsLeft } from "../../core/session";
+import { acceptsAnswers, secondsLeft } from "../../core/session";
 import type { Session } from "../../data/types";
 import type { PlayerViewProps, ViewProps } from "../types";
 import { catalogThemes, MAX_TEAMS, RARITY_TITLES, sectorLabel, themeById, type RouletteContent, type RouletteTask } from "./content";
 import { isReady, parseRouletteResult, parseThemesAnswer, themesNeeded, type RouletteResult, type ThemesAnswer } from "./logic";
 import { wheelRotation } from "./spin";
 import { currentTask } from "./turn";
+import { orderShown } from "../quiz/logic";
+import { activeTeams, taskAnswerSlot, type TaskAnswer } from "./tasks";
+import { TaskAnswerForm } from "./TaskAnswerForm";
 import "./roulette.css";
 
-export type RouletteAnswerValue = ThemesAnswer | { spin: true };
+export type RouletteAnswerValue = ThemesAnswer | { spin: true } | TaskAnswer;
 
 const nameOf = (session: Session, pid: string | null | undefined) => (pid ? (session.leaderboard[pid]?.name ?? "Команда") : "");
 
@@ -95,7 +99,7 @@ function Wheelplan({ session, content, r }: { session: Session; content: Roulett
   );
 }
 
-function TaskCard({ session, task, r }: { session: Session; task: RouletteTask; r: RouletteResult }) {
+function TaskCard({ session, task, r, showImages }: { session: Session; task: RouletteTask; r: RouletteResult; showImages: boolean }) {
   const now = useServerNow(250, r.mode === "task" && session.state.stage === "question" && task.seconds > 0);
   const seconds = r.pause ? Math.ceil(r.pause.leftMs / 1000)
     : r.mode === "task" && session.state.stage === "question" ? secondsLeft(session.state, now)
@@ -109,6 +113,24 @@ function TaskCard({ session, task, r }: { session: Session; task: RouletteTask; 
       {(task.kind === "choice" || task.kind === "speed") && task.options.length > 0 && (
         <ol className="fr-task__options">{task.options.map((option, i) => <li key={i}>{option}</li>)}</ol>
       )}
+      {task.kind === "order" && <ol className="fr-task__options">
+        {(r.mode === "judged" ? task.options.map((_, i) => i) : orderShown(task)).map((i) => <li key={i}>{task.options[i]}</li>)}
+      </ol>}
+      {task.kind === "pictures" && showImages && <ol className="fr-task__pictures">
+        {task.pictures.map((picture, i) => <li key={i}>{picture.imageId &&
+          <MediaImage gameId={session.gameId} mediaId={picture.imageId} variant="small" alt={picture.alt} />}</li>)}
+      </ol>}
+      {r.mode === "judged" && (task.kind === "choice" || task.kind === "speed") && <p>Верный ответ: {task.correct.map((i) => task.options[i]).join(", ")}</p>}
+      {r.mode === "judged" && (task.kind === "open" || task.kind === "buzz") && task.answers.length > 0 && <p>Ответ: {task.answers.join(", ")}</p>}
+      {r.mode === "judged" && task.kind === "number" && task.numberAnswer !== null && <p>Ответ: {task.numberAnswer} {task.unit}</p>}
+      {r.mode === "judged" && task.kind === "pictures" && <ol className="fr-task__options">
+        {task.pictures.map((item, i) => <li key={i}>{item.answers.join(", ")}</li>)}
+      </ol>}
+      {task.kind === "buzz" && r.mode === "task" && r.buzz?.current && <p role="status">Отвечает <NameText name={nameOf(session, r.buzz.current)} /></p>}
+      {task.kind === "battle" && r.opponent && <p><NameText name={nameOf(session, r.turn?.team)} /> и <NameText name={nameOf(session, r.opponent)} /></p>}
+      {task.kind === "battle" && (r.judged?.votes ?? r.battleTally) && <ul className="fr-task__options">
+        {Object.entries(r.judged?.votes ?? r.battleTally ?? {}).map(([id, n]) => <li key={id}><NameText name={nameOf(session, id)} /> · {n}</li>)}
+      </ul>}
       {task.alt && <p>Замена: {task.alt}</p>}
       {seconds !== null && <p className="fr-task__time" role="timer" aria-label={r.pause ? "Пауза" : "Время на задание"}>
         {r.pause ? "Пауза · " : ""}{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
@@ -160,7 +182,7 @@ export function RouletteScreenView({ session, content }: ViewProps<RouletteConte
       <span className="quiz-screen__badge">Рулетка судьбы{r.turn ? " · ход " + r.turn.n + " · круг " + r.turn.round : ""}</span>
       {task && (r.mode === "task" || r.mode === "judged") ? (
         <>
-          <TaskCard session={session} task={task} r={r} />
+          <TaskCard session={session} task={task} r={r} showImages />
           <p className="fr-plan__turn">Ход команды <NameText name={nameOf(session, r.turn?.team)} /></p>
         </>
       ) : (
@@ -255,9 +277,10 @@ function ThemesPicker({ content, r, pid, myAnswer, sending, onAnswer }: { conten
   );
 }
 
-export function RoulettePlayerView({ session, content, pid, role, myAnswer, sending, onAnswer }: PlayerViewProps<RouletteContent, RouletteAnswerValue>) {
+export function RoulettePlayerView({ session, content, pid, role, myAnswer, sending, onAnswer, personal }: PlayerViewProps<RouletteContent, RouletteAnswerValue>) {
   const r = parseRouletteResult(session.state.result);
   const { stage, step } = session.state;
+  const now = useServerNow(250, r.mode === "task" && stage === "question" && session.state.timeLimit !== null);
   const me = session.leaderboard[pid];
   const head = (
     <p className="eyebrow">
@@ -301,10 +324,25 @@ export function RoulettePlayerView({ session, content, pid, role, myAnswer, send
   }
   const task = currentTask(content, r);
   const ownTurn = r.turn?.team === pid;
+  const teams = activeTeams(r.order, session.leaderboard);
+  const slot = task ? taskAnswerSlot(task, r, teams, pid, role === "captain") : null;
+  const canSend = acceptsAnswers(session.state, now) && !r.battleTally;
+  const earned = r.judged?.scores?.[pid];
+
   return (
     <div className="quiz-phone">
       {head}
-      {task && (r.mode === "task" || r.mode === "judged") ? <TaskCard session={session} task={task} r={r} /> : (
+      {task && (r.mode === "task" || r.mode === "judged") ? (
+        <>
+          <TaskCard session={session} task={task} r={r} showImages={content.phoneImages} />
+          {r.mode === "judged" && earned !== undefined && <p role="status">За задание · {pointsLabel(earned)}</p>}
+          {r.mode === "task" && slot && (slot === "team" || personal) && (
+            <TaskAnswerForm key={`${step}-${task.id}-${session.state.startedAt}`} task={task} result={r} session={session} teams={teams} team={pid}
+              open={canSend} answer={slot === "team" ? myAnswer : personal?.value} sending={slot === "team" ? sending : personal!.sending}
+              images={content.phoneImages} send={slot === "team" ? onAnswer : personal!.send} />
+          )}
+        </>
+      ) : (
         <>
           <h2>{r.mode === "spinning" ? "Колесо крутится" : ownTurn ? "Ваш ход!" : "Колесо собрано"}</h2>
           {r.turn && !ownTurn && <p>Ход команды <NameText name={nameOf(session, r.turn.team)} /></p>}

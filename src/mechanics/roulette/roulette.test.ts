@@ -2,8 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyChange, resultKey, startState } from "../../core/session";
 import type { Answer, Participant, Session } from "../../data/types";
 import { categoryOf } from "../categories";
-import { HIDDEN_MECHANICS } from "../hidden";
-import { allDemoGames, demoGames, getMechanic, selectableMechanics } from "../registry";
+import { demoGames, getMechanic, selectableMechanics } from "../registry";
 import { catalogThemes, createRoulette, mediaIds, parseRoulette, trackIds } from "./content";
 import { DEMO_ROULETTE, DEMO_ROULETTE_RAW } from "./demo";
 import { backToThemes, effectiveChoices, hostChoose, hostSetAdded, openThemes, parseRouletteResult, parseThemesAnswer, planWheel, queueWithLate, rouletteAction, syncThemes, themesNeeded } from "./logic";
@@ -333,15 +332,14 @@ describe("рулетка: выбор тем (п. 3.1)", () => {
 });
 
 describe("рулетка: подключение к платформе", () => {
-  it("механика зарегистрирована, только команды, скрыта от ведущих, шаблоны есть только в общем списке", () => {
+  it("рулетка доступна в студии, играет командами и предлагает два проверенных шаблона", () => {
     const m = getMechanic("roulette");
     expect(m?.supports).toEqual({ solo: false, teams: true, noScreen: false });
     expect(m?.ownAnswered).toBe(true);
-    expect(HIDDEN_MECHANICS.has("roulette")).toBe(true);
-    expect(selectableMechanics.some((x) => x.id === "roulette")).toBe(false);
-    expect(demoGames.some((d) => d.mechanic === "roulette")).toBe(false);
-    expect(allDemoGames.filter((d) => d.mechanic === "roulette")).toHaveLength(2);
+    expect(selectableMechanics.some((x) => x.id === "roulette")).toBe(true);
+    const templates = demoGames.filter((item) => item.mechanic === "roulette");
+    expect(templates.map((item) => item.title)).toEqual(["Рулетка судьбы", "Рулетка судьбы 18+"]);
     expect(categoryOf({ mechanic: "roulette", content: DEMO_ROULETTE_RAW })).toBe("adventure");
-    for (const d of allDemoGames.filter((x) => x.mechanic === "roulette")) expect(m!.validate(m!.parse(d.content))).toEqual([]);
+    for (const template of templates) expect(m!.validate(m!.parse(template.content))).toEqual([]);
   });
 });

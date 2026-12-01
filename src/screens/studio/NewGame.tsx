@@ -9,6 +9,7 @@ import { Fold } from "../../components/Fold";
 import { TopBar } from "../../components/TopBar";
 import { CATEGORIES, categoryOf } from "../../mechanics/categories";
 import { newContent, selectableNow, supportedPlayMode } from "../../mechanics/registry";
+import { HIDDEN_MECHANICS } from "../../mechanics/hidden";
 import { DEMO_ROULETTE_RAW } from "../../mechanics/roulette/demo";
 import { DEFAULT_THEME_ID } from "../../themes/registry";
 
@@ -23,9 +24,10 @@ export function NewGame() {
 function NewGameForm({ profile }: { user: AuthUser; profile: UserProfile }) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const roulettePreview = location.hostname === "test.games.joy-rest.ru" && params.get("preview") === "roulette";
-  const scope: GameScope = !roulettePreview && params.get("scope") === "agency" ? "agency" : "personal";
-  const [title, setTitle] = useState(roulettePreview ? "Рулетка судьбы · проверка" : "");
+  const testHost = location.hostname === "test.games.joy-rest.ru";
+  const rouletteTemplate = params.get("preview") === "roulette" && (testHost || !HIDDEN_MECHANICS.has("roulette"));
+  const scope: GameScope = !rouletteTemplate && params.get("scope") === "agency" ? "agency" : "personal";
+  const [title, setTitle] = useState(rouletteTemplate ? (testHost ? "Рулетка судьбы · проверка" : "Рулетка судьбы") : "");
   const selectable = selectableNow({ rooms: roomsAvailable, program: Boolean(sessionsRepo.program) });
   const [mechanic, setMechanic] = useState(selectable[0]?.id ?? "quiz");
   const [busy, setBusy] = useState(false);
@@ -45,7 +47,7 @@ function NewGameForm({ profile }: { user: AuthUser; profile: UserProfile }) {
     setBusy(true);
     setError(null);
     try {
-      const format = roulettePreview ? "roulette" : mechanic;
+      const format = rouletteTemplate ? "roulette" : mechanic;
       const id = await gamesRepo.create({
         scope,
         ownerId: profile.uid,
@@ -54,7 +56,7 @@ function NewGameForm({ profile }: { user: AuthUser; profile: UserProfile }) {
         themeId: DEFAULT_THEME_ID,
         ageRating: "0+",
         playMode: supportedPlayMode(format, "solo"),
-        content: roulettePreview ? DEMO_ROULETTE_RAW : newContent(format),
+        content: rouletteTemplate ? DEMO_ROULETTE_RAW : newContent(format),
       });
       navigate(`/studio/games/${id}`, { replace: true });
     } catch {
@@ -67,10 +69,10 @@ function NewGameForm({ profile }: { user: AuthUser; profile: UserProfile }) {
 
   return (
     <main className="page">
-      <TopBar title={roulettePreview ? "Рулетка судьбы" : "Новая игра"} actions={[{ label: "В студию", to: back }]} />
+      <TopBar title={rouletteTemplate ? "Рулетка судьбы" : "Новая игра"} actions={[{ label: "В студию", to: back }]} />
       <form className="card" onSubmit={onSubmit}>
-        <h2>{roulettePreview ? "Шаблон для проверки" : scope === "agency" ? "В библиотеку JoyRest" : "В мои игры"}</h2>
-        {roulettePreview && <p className="muted small">Готовая командная игра. После создания откройте «Предпросмотр игры» или запустите её с гостями.</p>}
+        <h2>{rouletteTemplate ? (testHost ? "Шаблон для проверки" : "Готовый шаблон") : scope === "agency" ? "В библиотеку JoyRest" : "В мои игры"}</h2>
+        {rouletteTemplate && <p className="muted small">Готовая командная игра. После создания откройте «Предпросмотр игры» или запустите её с гостями.</p>}
         <label className="field">
           Название
           <input
@@ -82,7 +84,7 @@ function NewGameForm({ profile }: { user: AuthUser; profile: UserProfile }) {
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
-        {!roulettePreview && (
+        {!rouletteTemplate && (
           <fieldset>
             <legend>Формат игры</legend>
             <p className="muted small">Выбрано: {selectable.find((m) => m.id === mechanic)?.title}. Форматы собраны по разделам — коснитесь раздела.</p>

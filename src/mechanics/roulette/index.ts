@@ -11,7 +11,7 @@ import { RoulettePlayerView, RouletteScreenView, type RouletteAnswerValue } from
 /**
  * «Рулетка судьбы» (паспорт LOGIC.md): капитаны выбирают темы, из них собирается общее колесо, команды по очереди крутят
  * его и выполняют задания разной редкости. Обычная механика основного канала (не игровая комната), только команды.
- * Пока скрыта от ведущих (hidden.ts) — до готовности колеса, заданий и конструктора.
+ * Доступна в каталоге студии и в готовых шаблонах платформы.
  */
 export const roulette: Mechanic<RouletteContent, RouletteAnswerValue> = {
   id: "roulette",

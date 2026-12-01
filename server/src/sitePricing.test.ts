@@ -709,6 +709,9 @@ describe("готовые пакеты (решение владельца 7–8 �
     expect(kids).toContain("Длительность: 1,5 часа\nГостей: до 10 детей");
     expect(kids).toContain("Цена: 10 900 ₽ — опытный ведущий, будни, до 10 детей");
     expect(nb(B.bundleMessage("tvshow"))).toContain("Цена: 24 900 ₽ — опытный ведущий, будни");
+    for (const id of ["nyquiz", "nyshow"]) {
+      expect(nb(B.bundleMessage(id))).toContain("\nДлительность: 2 часа\n");
+    }
     // Студия разбирает сообщение пакета («Заполнить из сообщения», «Вставить расчёт», бот): даты клиент не называл — её нет.
     for (const b of B.BUNDLES) {
       for (const today of ["2026-11-08", "2027-01-10", "2027-06-01"]) {

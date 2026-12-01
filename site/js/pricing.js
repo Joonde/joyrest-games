@@ -428,11 +428,11 @@
     var who = cleanName(name);
     var out = ['🎁 Готовый пакет JoyRest'];
     if (who) out.push('Имя: ' + who);
-    var r = calcPrice({ pkg: b.calc.pkg, tier: BUNDLE_TIER, extras: b.calc.extras, addons: b.calc.addons });
+    var duration = b.time.indexOf('–') >= 0 && b.time.indexOf('≈') !== 0 ? '≈ ' + b.time : b.time;
     var program = [b.calc.pkg].concat(b.calc.extras).map(function (id) { return pkgById(id).name; }).join(' → ');
     var addons = ADDONS.filter(function (a) { return b.calc.addons.indexOf(a.id) >= 0; }).map(function (a) { return a.label; });
     out.push(line, 'Пакет: ' + b.name, 'Программа: ' + program, 'Допы: ' + (addons.length ? addons.join(', ') : 'нет'),
-      b.compare === false ? 'Длительность: ' + b.time : 'Длительность: ≈ ' + hh(r.hours.min) + '–' + hh(r.hours.max) + ' ' + hoursWord(r.hours.max),
+      'Длительность: ' + duration,
       'Гостей: ' + (b.guests || 'до ' + TIERS[BUNDLE_TIER]));
     out.push('Что входит: ' + b.includes.join('; '));
     out.push(line, 'Цена: ' + money(b.price) + ' — опытный ведущий, будни' + (b.guests ? ', ' + b.guests : ''));

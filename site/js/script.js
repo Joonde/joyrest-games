@@ -211,8 +211,8 @@
   }
   document.querySelectorAll('[data-event-type]').forEach((link) => {
     link.addEventListener('click', (e) => {
-      if(SHOWCASE) return;
       e.preventDefault();
+      if(SHOWCASE){ shareInquiry(link.dataset.eventType, e); return; }
       clearOfferCalc();
       selectType(link.dataset.eventType);
       goToForm();
@@ -589,7 +589,7 @@
     return P.calcMessage(Object.assign({}, calcOpts(), { name: nameEl ? nameEl.value : '' }), hostLevelField.value || '');
   }
   function copyCalc(value, message){
-    const done = () => topToast(message || (sheetWord === 'пакет' ? 'Пакет' : 'Расчёт') + ' скопирован — вставьте его в чат с менеджером', null, null, 6000);
+    const done = () => topToast(message || (sheetWord === 'запрос' ? 'Запрос' : sheetWord === 'пакет' ? 'Пакет' : 'Расчёт') + ' скопирован — вставьте его в чат с менеджером', null, null, 6000);
     const fallback = () => {
       const area = document.createElement('textarea');
       area.value = value;
@@ -610,14 +610,17 @@
   const avitoUrl = sheet ? (sheet.dataset.avito || '').trim() : '';
   document.querySelectorAll('[data-avito-link]').forEach((a) => { if(avitoUrl){ a.href = avitoUrl; a.hidden = false; } });
   let sheetText = '', sheetFrom = null;
-  // Что отправляем: расчёт калькулятора или готовый пакет («Выбрать пакет» в витрине) — свой текст и подписи окна.
+  // У расчёта, готового пакета и запроса даты свои черновики.
   let sheetMake = () => showcaseText(), sheetWord = 'расчёт';
   const sheetTitle = $('sendSheetTitle'), sheetHint = $('sendSheetHint');
   const sheetTitleCalc = sheetTitle ? sheetTitle.textContent : '', sheetHintCalc = sheetHint ? sheetHint.textContent : '';
   function sheetMode(word){
     sheetWord = word;
-    if(sheetTitle) sheetTitle.textContent = word === 'пакет' ? 'Куда отправить выбранный пакет?' : sheetTitleCalc;
-    if(sheetHint) sheetHint.textContent = word === 'пакет' ? 'Откроется чат с нами, пакет уже будет в сообщении — останется нажать «Отправить».' : sheetHintCalc;
+    if(sheetTitle) sheetTitle.textContent = word === 'запрос' ? 'Куда отправить запрос?' : word === 'пакет' ? 'Куда отправить выбранный пакет?' : sheetTitleCalc;
+    if(sheetHint) sheetHint.textContent = word === 'запрос'
+      ? 'Название программы уже в сообщении. По желанию добавьте дату и число гостей.'
+      : word === 'пакет' ? 'Откроется чат с нами, пакет уже будет в сообщении — останется нажать «Отправить».' : sheetHintCalc;
+    $('sendInquiryFields').hidden = word !== 'запрос';
   }
   function closeSheet(){
     if(!sheet || sheet.hidden) return;
@@ -625,24 +628,32 @@
     if(sheetFrom) sheetFrom.focus();
   }
   let sheetFile = null;
-  function shareCalc(e){
-    sheetMake = () => showcaseText(); sheetMode('расчёт');
-    sheetText = sheetMake();
-    if(!sheet){ copyCalc(sheetText); return; }
-    sheetFrom = e && e.currentTarget;
+  function openSendSheet(make, word, e){
+    sheetMake = make;
+    if(!sheet){ copyCalc(make()); return false; }
+    sheetMode(word);
+    sheetFrom = e.currentTarget;
     sheetLinks();
     $('sendMailList').hidden = true; $('sendMail').setAttribute('aria-expanded', 'false');
     if(avitoUrl){ $('sendAvitoGo').href = avitoUrl; $('sendAvito').hidden = false; }
     $('sendAvitoBox').hidden = true; $('sendAvito').setAttribute('aria-expanded', 'false');
-    // Картинку готовим сразу: «Поделиться» телефона должно открыться прямо по касанию.
     sheetFile = null;
-    if(window.JoyCalcImage){
-      const opts = calcOpts();
-      window.JoyCalcImage.make(P.calcSummary(opts), hostLevelField.value || 'standard', P.LEVELS.map((l) => l.id)).then((f) => { sheetFile = f; }, () => {});
-    }
-    $('sendImg').hidden = !window.JoyCalcImage;
+    $('sendImg').hidden = true;
     sheet.hidden = false; document.body.style.overflow = 'hidden';
-    $('sendWa').focus();
+    sheet.querySelector('.send-sheet__box').scrollTop = 0;
+    if(word === 'запрос') sheetTitle.focus({ preventScroll: true });
+    else $('sendWa').focus();
+    return true;
+  }
+  function shareCalc(e){
+    const make = () => showcaseText();
+    if(!openSendSheet(make, 'расчёт', e) || !window.JoyCalcImage) return;
+    // Картинку готовим сразу, чтобы «Поделиться» на телефоне открывалось по касанию.
+    const opts = calcOpts();
+    window.JoyCalcImage.make(P.calcSummary(opts), hostLevelField.value || 'standard', P.LEVELS.map((l) => l.id)).then((f) => {
+      if(sheetMake === make) sheetFile = f;
+    }, () => {});
+    $('sendImg').hidden = false;
   }
   // Ссылки окна — по текущему тексту (имя меняется прямо в окне).
   function sheetLinks(){
@@ -650,11 +661,14 @@
     $('sendWa').href = 'https://wa.me/79857822689?text=' + encodeURIComponent(sheetText);
     // Telegram сам вставляет текст в чат по номеру (t.me/+номер?text=…).
     $('sendTg').href = 'https://t.me/+79857822689?text=' + encodeURIComponent(P.telegramText(sheetText));
-    const mails = P.mailLinks(sheetText, sheetWord === 'пакет' ? 'Готовый пакет JoyRest' : '');
+    const subject = sheetWord === 'запрос' ? 'Запрос даты JoyRest' : sheetWord === 'пакет' ? 'Готовый пакет JoyRest' : '';
+    const mails = P.mailLinks(sheetText, subject);
     document.querySelectorAll('#sendMailList [data-mail]').forEach((a) => { a.href = mails[a.dataset.mail]; });
   }
   if(sheet){
-    if($('sendName')) $('sendName').addEventListener('input', sheetLinks);
+    for(const id of ['sendName', 'sendInquiryDate', 'sendInquiryGuests']){
+      $(id).addEventListener('input', sheetLinks);
+    }
     $('sendWa').addEventListener('click', () => setTimeout(closeSheet, 0));
     // «Почта» — выбор почты: в браузере (Gmail, Яндекс, Mail.ru) или почтовая программа устройства.
     $('sendMail').addEventListener('click', () => {
@@ -676,7 +690,7 @@
       $('sendAvito').setAttribute('aria-expanded', String(!box.hidden));
       if(!box.hidden) $('sendAvitoGo').focus();
     });
-    $('sendAvitoGo').addEventListener('click', () => { copyCalc(sheetText, (sheetWord === 'пакет' ? 'Пакет' : 'Расчёт') + ' скопирован. На Авито нажмите «Написать» и вставьте его в сообщение'); closeSheet(); });
+    $('sendAvitoGo').addEventListener('click', () => { copyCalc(sheetText, (sheetWord === 'запрос' ? 'Запрос' : sheetWord === 'пакет' ? 'Пакет' : 'Расчёт') + ' скопирован. На Авито нажмите «Написать» и вставьте его в сообщение'); closeSheet(); });
     $('sendImg').addEventListener('click', () => {
       const go = (f) => window.JoyCalcImage.share(f, sheetText).then((how) => {
         if(how === 'saved') topToast('Картинка расчёта сохранена — прикрепите её в чат с нами', null, null, 6000);
@@ -710,18 +724,20 @@
   // «Выбрать пакет» у готовых пакетов: в витрине — окно «Куда отправить» с текстом пакета (bundleMessage), без картинки
   // расчёта; на открытом сайте — пакет в «Тип мероприятия» заявки и к форме.
   function shareBundle(id, e){
-    sheetMake = () => P.bundleMessage(id, $('sendName') ? $('sendName').value : ''); sheetMode('пакет');
-    sheetText = sheetMake();
-    if(!sheet){ copyCalc(sheetText); return; }
-    sheetFrom = e && e.currentTarget;
-    sheetLinks();
-    $('sendMailList').hidden = true; $('sendMail').setAttribute('aria-expanded', 'false');
-    if(avitoUrl){ $('sendAvitoGo').href = avitoUrl; $('sendAvito').hidden = false; }
-    $('sendAvitoBox').hidden = true; $('sendAvito').setAttribute('aria-expanded', 'false');
-    sheetFile = null;
-    $('sendImg').hidden = true;
-    sheet.hidden = false; document.body.style.overflow = 'hidden';
-    $('sendWa').focus();
+    openSendSheet(() => P.bundleMessage(id, $('sendName').value), 'пакет', e);
+  }
+  function shareInquiry(offer, e){
+    const dateField = $('sendInquiryDate'), guestsField = $('sendInquiryGuests');
+    dateField.value = '';
+    guestsField.value = '';
+    openSendSheet(() => {
+      const name = P.cleanName($('sendName').value);
+      const date = dateField.validity.valid ? dateField.value : '';
+      const guests = guestsField.validity.valid ? guestsField.value : '';
+      return ['Здравствуйте! Хочу обсудить программу JoyRest.', 'Программа: ' + offer,
+        name && 'Имя: ' + name, date && 'Дата: ' + date.split('-').reverse().join('.'),
+        guests && 'Гостей: ' + guests].filter(Boolean).join('\n');
+    }, 'запрос', e);
   }
   document.querySelectorAll('[data-bundle]').forEach((link) => {
     link.addEventListener('click', (e) => {

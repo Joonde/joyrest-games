@@ -100,9 +100,13 @@
 <!-- Витрина: куда отправить расчёт. Адрес Авито — data-avito (пусто — кнопки Авито нет). -->
 <div class="vmodal send-sheet" id="sendSheet" role="dialog" aria-modal="true" aria-labelledby="sendSheetTitle" data-avito="https://www.avito.ru/brands/ea177461b6df1ce218b27e955ac8a349" hidden>
   <div class="send-sheet__box">
-    <h3 id="sendSheetTitle">Куда отправить расчёт?</h3>
+    <h3 id="sendSheetTitle" tabindex="-1">Куда отправить расчёт?</h3>
     <p class="send-sheet__hint" id="sendSheetHint">Откроется чат с нами, расчёт уже будет в сообщении — останется нажать «Отправить».</p>
     <div class="send-name"><label for="sendName">Как к вам обращаться <span>— по желанию</span></label><input type="text" id="sendName" autocomplete="given-name" maxlength="40" placeholder="Например, Анна"></div>
+    <div class="send-inquiry" id="sendInquiryFields" hidden>
+      <div class="send-name"><label for="sendInquiryDate">Дата праздника <span>— по желанию</span></label><input type="date" id="sendInquiryDate"></div>
+      <div class="send-name"><label for="sendInquiryGuests">Число гостей <span>— по желанию</span></label><input type="number" id="sendInquiryGuests" inputmode="numeric" min="1" step="1"></div>
+    </div>
     <div class="send-sheet__actions">
       <a class="hbtn hbtn--primary" id="sendWa" href="#" target="_blank" rel="noopener">WhatsApp</a>
       <a class="hbtn hbtn--secondary" id="sendTg" href="https://t.me/+79857822689" target="_blank" rel="noopener">Telegram</a>
@@ -274,12 +278,12 @@
           </div>
           <p>Радость без хлопот</p>
         </div>
-        <h1>Ведущий и игры <em>на ваш праздник</em></h1>
+        <h1><span>Ведущий и игры</span> <em>на ваш праздник</em></h1>
         <p class="lead" data-unless="dj music venue">Квизы, музыкальное лото и игры в формате телешоу для корпоративов и дней рождения в Москве и Подмосковье.</p>
         <p class="lead" data-needs="dj music venue">JoyRest берёт на себя организацию праздника целиком: площадку, ведущего, диджея и музыкантов подбираем под ваш формат и бюджет.</p>
         <div class="hero__price">
           <strong>от 14 900 ₽</strong>
-          <div>Игровой вечер<small>до 15 гостей в будни</small></div>
+          <div>Игровой вечер<small>до 15 гостей в будни<br>с опытным ведущим</small></div>
         </div>
         <div class="hero__ctas">
           <a href="#calculator" class="btn btn--primary">Рассчитать стоимость</a>
@@ -322,21 +326,21 @@
             <a href="#contact" data-event-type="Детский Новый год">Обсудить дату <span aria-hidden="true">→</span></a>
           </div>
         </article>
-        <article class="home-holiday-card home-holiday-feature">
+        <article class="home-holiday-card home-holiday-feature" id="new-year-quiz">
           <p class="home-holiday-kind">Готовый пакет · 2 часа</p>
           <h3>Новогодний корпоратив</h3>
           <p>Новогодний квиз с раундами про кино, музыку и традиции. Призы и медали победителям.</p>
           <div class="home-holiday-foot">
-            <strong>25 900 ₽ <small>базовая цена</small></strong>
+            <strong>25 900 ₽ <small>Базовая цена · будни, до 25 гостей</small></strong>
             <a href="#contact" data-bundle="nyquiz">Выбрать пакет <span aria-hidden="true">→</span></a>
           </div>
         </article>
-        <article class="home-holiday-card">
+        <article class="home-holiday-card" id="new-year-show">
           <p class="home-holiday-kind">Готовый пакет · 2 часа</p>
           <h3>Новогоднее телешоу</h3>
           <p>«Ставка на знания» и «Миллион на кону» в праздничной редакции, мини-квиз на финал.</p>
           <div class="home-holiday-foot">
-            <strong>27 900 ₽ <small>базовая цена</small></strong>
+            <strong>27 900 ₽ <small>Базовая цена · будни, до 25 гостей</small></strong>
             <a href="#contact" data-bundle="nyshow">Выбрать пакет <span aria-hidden="true">→</span></a>
           </div>
         </article>
@@ -357,6 +361,15 @@
         </div>
         <a class="home-text-action" href="#contact" data-event-type="Праздничные настолки">Обсудить настолки <span aria-hidden="true">→</span></a>
       </div>
+      <div class="home-holiday-example">
+        <img src="img/moment-mafia.webp" width="1280" height="839" loading="lazy" decoding="async" alt="Ведущий и гости в масках играют в Мафию за праздничным столом">
+        <div>
+          <h3>Мафия за праздничным столом</h3>
+          <p>Ведущий даёт команду, гости в масках входят в игру. Такой формат подходит для игрового вечера за одним столом.</p>
+          <a class="home-text-action" href="#look">Смотреть фото и ролик <span aria-hidden="true">→</span></a>
+        </div>
+      </div>
+      <a class="home-text-action" href="/novogodnij-korporativ/">Подробнее о новогодних корпоративах <span aria-hidden="true">→</span></a>
     </div>
   </section>
 

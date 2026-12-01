@@ -32,6 +32,14 @@ export function canHardwareBuzz(mechanic: string | null, snapshot: unknown, stat
   if (state.phase !== "playing" || state.stage !== "question" || state.revealed) return false;
   const result = record(state.result);
   if (mechanic === "quiz") return quizBuzzStep(snapshot, state.step);
+  if (mechanic === "roulette") {
+    if (result.mode === "spin") return record(result.turn).team === participantId;
+    if (result.mode !== "task" || !Array.isArray(result.order) || !result.order.includes(participantId)) return false;
+    const spin = record(result.spin);
+    const themes = record(record(snapshot).content).themes;
+    const theme = Array.isArray(themes) ? themes.map(record).find((item) => item.id === spin.themeId) : undefined;
+    return Array.isArray(theme?.tasks) && theme.tasks.some((task) => record(task).id === spin.taskId && record(task).kind === "buzz");
+  }
   if (mechanic === "board") {
     if (result.mode !== "buzz" || result.armed !== true) return false;
     // «Кот в мешке»: отвечает только участник, которому передали кота и который сделал ставку.
@@ -47,6 +55,6 @@ export function canHardwareBuzz(mechanic: string | null, snapshot: unknown, stat
 
 /** На «Коте в мешке» и аукционе право ответа остаётся у назначенного участника. */
 export function canTeamMemberBuzz(mechanic: string | null, snapshot: unknown, state: SessionState, teamId: string): boolean {
-  if (mechanic === "board" && record(state.result).catStep === true) return false;
+  if (mechanic === "roulette" || (mechanic === "board" && record(state.result).catStep === true)) return false;
   return canHardwareBuzz(mechanic, snapshot, state, teamId);
 }

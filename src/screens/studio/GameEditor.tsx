@@ -6,6 +6,7 @@ import { AGE_RATINGS, cleanGameTitle, copyOfGame, GAME_TITLE_MAX_LENGTH, isValid
 import {
   gamesRepo,
   permissions,
+  teamLobbyAvailable,
   useLoad,
   type AgeRating,
   type Game,
@@ -21,6 +22,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Fold } from "../../components/Fold";
 import { TopBar } from "../../components/TopBar";
 import { draftRestoreMode, dropDraft, readDraft, useAutosave, type Draft, type SaveStatus } from "../../components/useAutosave";
+import { NO_MANAGED_TEAM_LOBBY } from "../../core/teamFormation";
 import { gameMediaIds, stepsLabel, getMechanic, mechanicTitle, supportedPlayMode, validateGame } from "../../mechanics/registry";
 import { getTheme, THEME_HINTS, themesForRating } from "../../themes/registry";
 
@@ -146,6 +148,7 @@ function Editor({ initial, profile }: { initial: Game; profile: UserProfile }) {
   const [statusSentinel, statusStuck] = useStuck();
   const navigate = useNavigate();
   const mechanic = getMechanic(initial.mechanic);
+  const managedTeamGuide = teamLobbyAvailable && mechanic?.supports.teams && !NO_MANAGED_TEAM_LOBBY.has(initial.mechanic);
   // Содержимое сразу приводим к формату механики: дальше с ним работает только она.
   // Правки, которые в прошлый раз не дошли до сервера (вкладку закрыли без связи), возвращаются и уходят снова —
   // молча, только если игра на сервере с тех пор не менялась: черновик помнит версию сервера, с которой начат
@@ -441,7 +444,7 @@ function Editor({ initial, profile }: { initial: Game; profile: UserProfile }) {
   const MechanicEditor = mechanic?.Editor;
 
   return (
-    <main className="page">
+    <main className={mechanic?.wideEditor ? "page page--wide" : "page"}>
       <TopBar title={editable ? "Игра" : "Игра JoyRest"} actions={[{ label: "В студию", onClick: () => goBack(back) }]} onHome={() => goBack("/studio")} />
       {eveningId ? (
         <button type="button" className="btn btn--secondary back-link" onClick={() => goBack(`/studio/games/${eveningId}`)}>
@@ -657,6 +660,15 @@ function Editor({ initial, profile }: { initial: Game; profile: UserProfile }) {
               <span>Пульт, что видят гости, как объяснить правила</span>
             </span>
           </Link>
+          {managedTeamGuide && (
+            <Link className="guide-pins__item" to="/studio/guide#teams">
+              <span className="guide-pins__icon" aria-hidden="true">👥</span>
+              <span className="guide-pins__text">
+                <strong>Как играть с командами</strong>
+                <span>Сбор команд, капитаны, опоздавшие</span>
+              </span>
+            </Link>
+          )}
         </div>
       </nav>
 
@@ -669,6 +681,7 @@ function Editor({ initial, profile }: { initial: Game; profile: UserProfile }) {
             editable={editable}
             scope={game.scope}
             gameTitle={game.title}
+            gameAgeRating={game.ageRating}
             openGame={(path) => goBack(path)}
             onChange={(content) => edit({ content })}
           />
@@ -717,7 +730,9 @@ function Editor({ initial, profile }: { initial: Game; profile: UserProfile }) {
                 />
                 <span className="choice__text">
                   <span className="choice__title">{mode.title}</span>
-                  <span className="choice__hint">{mode.hint}</span>
+                  <span className="choice__hint">
+                    {managedTeamGuide && mode.id === "teams" ? "Гости собираются в лобби. Действия капитана и участников зависят от задания." : mode.hint}
+                  </span>
                 </span>
               </label>
             ))}

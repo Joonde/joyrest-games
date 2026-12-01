@@ -1,0 +1,210 @@
+/* «Рулетка судьбы»: экран зала, телефоны и пульт. */
+.fr-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(12px, 2.4vh, 28px);
+  padding: clamp(16px, 4vh, 48px);
+  text-align: center;
+}
+
+.fr-screen__title {
+  font-size: clamp(28px, 5vh, 56px);
+  margin: 0;
+}
+
+.fr-screen__note {
+  font-size: clamp(18px, 2.6vh, 30px);
+  opacity: 0.85;
+  margin: 0;
+}
+
+.fr-teams {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: clamp(8px, 1.6vh, 18px);
+  width: min(100%, 1400px);
+}
+
+.fr-team {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: clamp(12px, 2vh, 22px);
+  border-radius: var(--radius-md);
+  border: 2px solid var(--color-border);
+  background: var(--color-surface-alt);
+  font-size: clamp(18px, 2.6vh, 30px);
+}
+
+.fr-team.is-ready {
+  border-color: var(--color-success, #2e9e5b);
+}
+
+.fr-team__name {
+  font-weight: 700;
+}
+
+.fr-plan {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(10px, 2vh, 24px);
+  width: min(100%, 1400px);
+}
+
+.fr-plan__queue {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.fr-wheel {
+  width: min(100%, 56vh, 37rem);
+  height: auto;
+  filter: drop-shadow(0 1rem 2rem rgb(0 0 0 / 30%));
+}
+
+.fr-wheel__brand { fill: #ffe3ad; font: 6px Georgia, serif; }
+
+.fr-task {
+  display: grid;
+  gap: clamp(.65rem, 2vh, 1.5rem);
+  width: min(100%, 68rem);
+  padding: clamp(1rem, 5vh, 4rem);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-alt);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.fr-task :is(h2, p) { margin: 0; }
+.fr-screen .fr-task h2 { font-size: clamp(2rem, 7vh, 5.4rem); }
+.fr-screen .fr-task__text { font-size: clamp(1.3rem, 3.4vh, 2.65rem); white-space: pre-line; }
+.fr-task__options { margin: 0 auto; padding-left: 1.5em; text-align: left; }
+.fr-screen .fr-task__options { font-size: clamp(1.1rem, 3vh, 2rem); }
+.fr-task__time { font-weight: 700; font-variant-numeric: tabular-nums; }
+.fr-screen .fr-task__time { font-size: clamp(1.5rem, 4.5vh, 3.4rem); }
+
+.fr-plan__turn {
+  font-size: clamp(22px, 3.4vh, 40px);
+  margin: 0;
+}
+
+.fr-plan__queue > li {
+  padding: 6px 14px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--color-border);
+}
+
+.fr-plan__queue > li.is-now {
+  border-color: currentColor;
+  font-weight: 700;
+}
+
+.fr-pick {
+  display: grid;
+  gap: 10px;
+}
+
+.fr-host-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.fr-host-team {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fr-host-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fr-reply {
+  display: grid;
+  gap: .6rem;
+  min-width: 0;
+  padding: .8rem;
+}
+
+.fr-reply__rating, .fr-reply__order .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+}
+
+.fr-reply__order {
+  display: grid;
+  gap: .7rem;
+  padding-inline-start: 1.4rem;
+  margin: 0;
+}
+
+.fr-reply img { width: min(100%, 12rem); height: auto; object-fit: contain; }
+.fr-task__pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: .8rem;
+  margin: 0;
+  padding-inline-start: 1.1rem;
+}
+.fr-task__pictures img { width: 100%; max-height: 23vh; object-fit: contain; }
+
+.fr-task__image {
+  width: 100%;
+  max-height: 34vh;
+  object-fit: contain;
+}
+
+.fr-task__image--cover {
+  height: 34vh;
+  object-fit: cover;
+}
+
+.fr-task__video {
+  display: block;
+  width: min(100%, 680px);
+  aspect-ratio: 16 / 9;
+  max-height: 40vh;
+  background: #100e0d;
+  border: 0;
+  margin-inline: auto;
+}
+
+.fr-task__local-video {
+  display: grid;
+  width: min(100%, 540px);
+  gap: 8px;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+
+.fr-screen__task,
+.fr-screen__result {
+  width: min(100%, 1380px);
+}
+
+.fr-screen__result {
+  display: grid;
+  align-items: start;
+  gap: 16px;
+}
+
+@media (min-width: 1000px) {
+  .fr-screen__result { grid-template-columns: minmax(0, 1fr) minmax(300px, .75fr); }
+}

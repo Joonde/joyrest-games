@@ -168,6 +168,13 @@ function StudioContent({ user, profile }: { user: AuthUser; profile: UserProfile
                 <span>Пульт, что видят гости, как объяснить правила</span>
               </span>
             </Link>
+            <Link className="guide-pins__item" to="/studio/guide#teams">
+              <span className="guide-pins__icon" aria-hidden="true">👥</span>
+              <span className="guide-pins__text">
+                <strong>Как играть с командами</strong>
+                <span>Лобби, капитаны и один QR на весь вечер</span>
+              </span>
+            </Link>
           </div>
         </nav>
       )}

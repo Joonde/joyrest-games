@@ -14,7 +14,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Sql, TransactionSql } from "postgres";
 import { generateSessionCode } from "../../src/core/code";
 import { cleanName, NAME_MAX_LENGTH } from "../../src/core/names";
-import { adjustBoard, MAX_SCORE_DELTA, meetsExpect } from "../../src/core/session";
+import { adjustBoard, MAX_SCORE_DELTA, meetsExpect, restoreRouletteClock } from "../../src/core/session";
 import { compactBoard } from "../../src/core/results";
 import { breakStats, parseBreaks, trackBreaks } from "../../src/core/eventTime";
 import { retentionCutoff } from "../../src/core/retention";
@@ -30,6 +30,10 @@ import { actorOf, apiGuard, deviceCookie, identityOf, tokenHash, type Identity }
 import { canHardwareBuzz, canTeamMemberBuzz, type HardwareSource } from "../../src/core/hardware";
 import { snapshotContent } from "../../src/core/games";
 import { parseLotto } from "../../src/mechanics/lotto/content";
+import { parseRoulette } from "../../src/mechanics/roulette/content";
+import { parseRouletteResult, parseThemesAnswer } from "../../src/mechanics/roulette/logic";
+import { acceptsTaskAnswer, activeTeams } from "../../src/mechanics/roulette/tasks";
+import { currentTask } from "../../src/mechanics/roulette/turn";
 import { validMemberClaim } from "../../src/mechanics/lotto/logic";
 import { aggregateSuggestions, suggestionRule, suggestionValue } from "../../src/core/teamSuggestions";
 import { survivalEventFor, survivalSessionFor } from "./survivalPrivacy";
@@ -410,8 +414,12 @@ export function checkChange(value: unknown): CheckedChange | null {
   const checked: CheckedChange = { state, leaderboard };
   if (value.expect !== undefined) {
     if (!isRecord(value.expect)) return null;
-    const { phase, step, stage, result, slide, answers } = value.expect;
+    const { phase, step, stage, result, slide, answers, timeLimit } = value.expect;
     const expect: ChangeExpect = {};
+    if (timeLimit !== undefined) {
+      if (timeLimit !== null && (typeof timeLimit !== "number" || !Number.isFinite(timeLimit))) return null;
+      expect.timeLimit = timeLimit;
+    }
     if (answers !== undefined) {
       // Отметка списка ответов, по которому пульт считал очки (`answersMark`): проверяется под блокировкой строки.
       if (!isRecord(answers)) return null;
@@ -486,10 +494,11 @@ export function checkChange(value: unknown): CheckedChange | null {
 }
 
 /** Новое состояние и таблица после изменения; время старта шага — по часам сервера. */
-export function applyChange(state: SessionState, board: Leaderboard, change: CheckedChange, now: number): { state: SessionState; leaderboard: Leaderboard } {
+export function applyChange(state: SessionState, board: Leaderboard, change: CheckedChange, now: number, mechanic: string | null = null): { state: SessionState; leaderboard: Leaderboard } {
   const { startedAt, ...rest } = change.state;
   const next: SessionState = { ...state, ...rest };
   if (startedAt !== undefined) next.startedAt = startedAt === "server" ? now : null;
+  restoreRouletteClock(mechanic, state, next);
   const leaderboard: Leaderboard = { ...board };
   for (const [pid, entry] of Object.entries(change.leaderboard)) {
     if (entry === null) delete leaderboard[pid];
@@ -813,7 +822,7 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
           if ((seen?.count ?? 0) !== mark.count || last !== mark.last || (seen?.sum ?? "0") !== String(mark.sum)) return "conflict" as const;
         }
         const at = now();
-        const next = applyChange(state, board, checked, at);
+        const next = applyChange(state, board, checked, at, row.mechanic);
         const starting = state.phase !== "playing" && next.state.phase === "playing";
         // Перерывы вечера — по слайду «Перерыв» на экране зала.
         const before = parseBreaks(row.breaks);
@@ -1867,6 +1876,22 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
         if (!race && recipient.captain_uid !== who.uid) {
           if (!teamLotto || !validMemberClaim(parseLotto(snapshotContent(fresh.game_snapshot)), pid, state, fresh.screen_mode, now(), body.value)) return undefined;
         }
+        if (fresh.mechanic === "roulette") {
+          const roulette = parseRouletteResult(state.result);
+          const content = parseRoulette(snapshotContent(fresh.game_snapshot));
+          const personal = recipient.kind === "player";
+          const team = personal ? recipient.team_id : pid;
+          if (!team) return undefined;
+          if (roulette.mode === "themes") {
+            if (personal || !parseThemesAnswer(body.value, content)) return undefined;
+          } else if (roulette.mode === "spin") {
+            if (personal || team !== roulette.turn?.team || !isRecord(body.value) || body.value.spin !== true) return undefined;
+          } else {
+            const task = currentTask(content, roulette);
+            const teams = activeTeams(roulette.order, normalizeBoard(fresh.leaderboard));
+            if (roulette.mode !== "task" || !task || !acceptsTaskAnswer(task, roulette, teams, team, personal, body.value)) return undefined;
+          }
+        }
         const buzzAuthor = race && author ? `Нажал(а) ${author.name}` : null;
         // Шаг, где ответ можно менять (ночь «Мафии»: семья договаривается) — ведущий отметил `result.changeable`.
         if (!race && !teamLotto && answersChangeable(fresh.state)) {
@@ -1919,6 +1944,8 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
       if (!row) return fail(reply, 404, "not-found");
       // Ответы видит пульт; телефон — свой ответ или ответ своей команды.
       const mine = await loadParticipant(session.id, who.uid);
+      if (session.mechanic === "roulette" && isRecord(row.value) && typeof row.value.vote === "string" &&
+        session.host_id !== who.uid && row.uid !== who.uid) return fail(reply, 404, "not-found");
       const allowed = permissions.canReadAnswer(who.uid, { hostId: session.host_id }, { uid: row.uid, pid: row.pid }, mine ? { teamId: mine.team_id } : null);
       return allowed ? answerOf(row) : fail(reply, 404, "not-found");
     });

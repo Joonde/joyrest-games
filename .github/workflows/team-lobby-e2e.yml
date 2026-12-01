@@ -111,7 +111,7 @@ jobs:
 
   shared-test:
     name: Матрица механик на общем test
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[lobby-test]')
+    if: github.event_name == 'push' && (contains(github.event.head_commit.message, '[lobby-test]') || contains(github.event.head_commit.message, '[roulette-test]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     concurrency:
@@ -125,13 +125,19 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - name: Демо-игры и браузер
+        env:
+          CHECK: ${{ contains(github.event.head_commit.message, '[roulette-test]') && 'roulette' || 'matrix' }}
         run: |
           mkdir -p /tmp/e2e
           cp scripts/e2e/team-lobby.mjs /tmp/e2e/
-          npx tsx -e 'import { DEMO_QUIZ } from "./src/mechanics/quiz/demo"; console.log(JSON.stringify(DEMO_QUIZ));' >/tmp/e2e/demo.json
-          npx esbuild scripts/e2e/lobby-matrix.mjs --bundle --platform=node --format=cjs --jsx=automatic \
-            --loader:.css=empty --loader:.svg=text --define:import.meta.env={} --outfile=/tmp/e2e/matrix.cjs
-          node /tmp/e2e/matrix.cjs >/tmp/e2e/matrix.json
+          if [ "$CHECK" = roulette ]; then
+            npx tsx -e 'import { DEMO_ROULETTE } from "./src/mechanics/roulette/demo"; console.log(JSON.stringify(DEMO_ROULETTE));' >/tmp/e2e/demo.json
+          else
+            npx tsx -e 'import { DEMO_QUIZ } from "./src/mechanics/quiz/demo"; console.log(JSON.stringify(DEMO_QUIZ));' >/tmp/e2e/demo.json
+            npx esbuild scripts/e2e/lobby-matrix.mjs --bundle --platform=node --format=cjs --jsx=automatic \
+              --loader:.css=empty --loader:.svg=text --define:import.meta.env={} --outfile=/tmp/e2e/matrix.cjs
+            node /tmp/e2e/matrix.cjs >/tmp/e2e/matrix.json
+          fi
           cd /tmp/e2e && npm init -y >/dev/null && npm i --no-audit --no-fund playwright@1.48.2
           npx playwright install --with-deps chromium || npx playwright install chromium
       - name: Ждём именно эту версию на test
@@ -151,7 +157,7 @@ jobs:
           E2E_SHOTS: /tmp/e2e/shots
           E2E_HOST_EMAIL: load@joy-rest.ru
           E2E_HOST_PASSWORD: ${{ secrets.LOAD_HOST_PASSWORD }}
-          LOBBY_CHECK: matrix
+          LOBBY_CHECK: ${{ contains(github.event.head_commit.message, '[roulette-test]') && 'roulette' || 'matrix' }}
           LOBBY_DEMO: /tmp/e2e/demo.json
           LOBBY_MATRIX: /tmp/e2e/matrix.json
       - uses: actions/upload-artifact@v4

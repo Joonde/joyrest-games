@@ -213,13 +213,16 @@ export function Screen({ session, isHost }: { session: Session; isHost: boolean 
   useEffect(() => preloadSamples(["applause"]), []);
   // Встроенная музыка момента (если ведущий не включил свою): перерыв и представление команд.
   const mechanic = getMechanic(session.mechanic);
-  const content = useMemo(() => (mechanic?.music ? mechanic.parse(snapshotContent(session.gameSnapshot)) : null), [mechanic, session.gameSnapshot]);
+  const content = useMemo(() => ((mechanic?.music || mechanic?.takesAudio) ? mechanic.parse(snapshotContent(session.gameSnapshot)) : null), [mechanic, session.gameSnapshot]);
   // Пока идёт таймер вопроса — раз в секунду пересчитать музыку момента («Миллион на кону» стихает за 10 секунд до конца).
   useServerNow(1000, session.state.stage === "question" && session.state.timeLimit !== null);
   const moment = mechanic?.music && content !== null ? mechanic.music(session, content) : null;
   // Механика со своей музыкой (`ownMusic`) — без встроенной музыки платформы.
-  const builtin = mechanic?.ownMusic ? null : builtinMusicOf(session, moment);
-  const musicBlocked = useHallMusic(session.state.music, session.state.mix, builtin);
+  const gameAudio = content !== null && mechanic?.takesAudio?.(session, content) === true;
+  const builtin = mechanic?.ownMusic || gameAudio ? null : builtinMusicOf(session, moment);
+  const music = session.state.music;
+  const background = gameAudio && music?.playing ? { ...music, playing: false } : music;
+  const musicBlocked = useHallMusic(background, session.state.mix, builtin);
   const soundReady = useSoundReady();
   const muted = useMuted();
   // Таймер экрана идёт по часам сервера: смещение измеряем один раз.

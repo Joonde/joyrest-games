@@ -16,6 +16,9 @@ export const TEAM_LIMITS = {
   maxSeats: 100,
 } as const;
 
+/** Форматы, у которых по правилам проекта своё командное лобби. */
+export const NO_MANAGED_TEAM_LOBBY = new Set(["olymp"]);
+
 const MODES = new Set<TeamFormationMode>(["self", "randomTeams"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {

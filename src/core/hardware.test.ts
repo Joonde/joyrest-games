@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SessionState } from "../data/types";
-import { canHardwareBuzz } from "./hardware";
+import { canHardwareBuzz, canTeamMemberBuzz } from "./hardware";
 
 const state = (result: unknown, patch: Partial<SessionState> = {}): SessionState => ({
   phase: "playing",
@@ -42,6 +42,14 @@ describe("допуск физической кнопки к текущему р�
     expect(canHardwareBuzz("hundred", null, state(result), "p3")).toBe(false);
     expect(canHardwareBuzz("hundred", null, state({ ...result, armed: false }), "p1")).toBe(false);
     expect(canHardwareBuzz("hundred", null, state({ ...result, mode: "hall" }), "p1")).toBe(false);
+  });
+
+  it("рулетка: физическая кнопка только своей команды на шаге вращения", () => {
+    const result = { mode: "spin", turn: { team: "p1" } };
+    expect(canHardwareBuzz("roulette", null, state(result), "p1")).toBe(true);
+    expect(canHardwareBuzz("roulette", null, state(result), "p2")).toBe(false);
+    expect(canHardwareBuzz("roulette", null, state({ ...result, mode: "task" }), "p1")).toBe(false);
+    expect(canTeamMemberBuzz("roulette", null, state(result), "p1")).toBe(false);
   });
 
   it("другие механики и лобби физические нажатия не принимают", () => {

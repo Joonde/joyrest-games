@@ -72,9 +72,6 @@
   filter: drop-shadow(0 1rem 2rem rgb(0 0 0 / 30%));
 }
 
-.fr-wheel__rim { fill: #ac7c42; stroke: #f4cb89; stroke-width: .8px; }
-.fr-wheel__hub { fill: #312019; stroke: #f4cb89; stroke-width: .55px; }
-.fr-wheel__pointer { fill: #ffe3ad; stroke: #6d472a; stroke-width: .55px; }
 .fr-wheel__brand { fill: #ffe3ad; font: 6px Georgia, serif; }
 
 .fr-task {
@@ -167,3 +164,47 @@
   padding-inline-start: 1.1rem;
 }
 .fr-task__pictures img { width: 100%; max-height: 23vh; object-fit: contain; }
+
+.fr-task__image {
+  width: 100%;
+  max-height: 34vh;
+  object-fit: contain;
+}
+
+.fr-task__image--cover {
+  height: 34vh;
+  object-fit: cover;
+}
+
+.fr-task__video {
+  display: block;
+  width: min(100%, 680px);
+  aspect-ratio: 16 / 9;
+  max-height: 40vh;
+  background: #100e0d;
+  border: 0;
+  margin-inline: auto;
+}
+
+.fr-task__local-video {
+  display: grid;
+  width: min(100%, 540px);
+  gap: 8px;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+
+.fr-screen__task,
+.fr-screen__result {
+  width: min(100%, 1380px);
+}
+
+.fr-screen__result {
+  display: grid;
+  align-items: start;
+  gap: 16px;
+}
+
+@media (min-width: 1000px) {
+  .fr-screen__result { grid-template-columns: minmax(0, 1fr) minmax(300px, .75fr); }
+}

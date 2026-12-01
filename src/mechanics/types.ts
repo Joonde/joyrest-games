@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import type { Answer, Participant, Session, SessionChange, SessionState } from "../data/types";
+import type { Answer, Game, Participant, Session, SessionChange, SessionState } from "../data/types";
 import type { PreviewDriver } from "./preview";
 
 export interface Step {
@@ -36,6 +36,8 @@ export interface EditorProps<Content> {
   scope?: "agency" | "personal";
   /** Название игры (вечер из блоков называет по нему копии игр блоков). */
   gameTitle?: string;
+  /** Возраст из общих настроек игры. */
+  gameAgeRating?: Game["ageRating"];
   /**
    * Уйти в другую игру (вечер из блоков → конструктор игры блока): конструктор сначала дожидается, пока правки дошли до
    * сервера, как «← К играм». Нет — обычный переход.

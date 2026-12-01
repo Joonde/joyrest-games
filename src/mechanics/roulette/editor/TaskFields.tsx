@@ -1,16 +1,20 @@
 import { useState } from "react";
 import { readNumber } from "../../quiz/orderNumber";
 import type { ValidationError } from "../../types";
-import { EFFECT_TITLES, KIND_TITLES, LIMITS, parseSeconds, RARITIES, RARITY_TITLES, TASK_KINDS, type RouletteTask } from "../content";
+import { DEFAULT_SECONDS, EFFECT_TITLES, KIND_TITLES, LIMITS, parseSeconds, RARITIES, RARITY_TITLES, TASK_KINDS, type RouletteTask } from "../content";
+
+import { TaskMedia, type TaskPatch } from "./TaskMedia";
 
 type Props = {
+  gameId: string;
+  defaultPoints: number;
   task: RouletteTask;
   editable: boolean;
   issues: ValidationError[];
-  onChange: (patch: Partial<RouletteTask>) => void;
+  onChange: (patch: TaskPatch) => void;
 };
 
-export function TaskFields({ task, editable, issues, onChange }: Props) {
+export function TaskFields({ gameId, defaultPoints, task, editable, issues, onChange }: Props) {
   const hasIssue = (field: string) => issues.some((error) => error.path.split("/").slice(4).join("/") === field);
   const choice = task.kind === "choice" || task.kind === "speed";
   const order = task.kind === "order";
@@ -48,7 +52,11 @@ export function TaskFields({ task, editable, issues, onChange }: Props) {
           Очки задания
           <input type="number" min={0} max={LIMITS.maxPoints} value={task.points} onChange={(e) => onChange({ points: Math.min(LIMITS.maxPoints, Math.max(0, Math.round(e.currentTarget.valueAsNumber || 0))) })} />
         </label>
-        <IntegerSeconds key={task.id} seconds={task.seconds} onChange={(seconds) => onChange({ seconds })} />
+        <IntegerSeconds key={task.seconds} seconds={task.seconds} onChange={(seconds) => onChange({ seconds })} />
+      </div>
+      <div className="row">
+        <button type="button" className="btn btn--quiet" onClick={() => onChange({ points: defaultPoints })}>Очки по редкости ({defaultPoints})</button>
+        <button type="button" className="btn btn--quiet" onClick={() => onChange({ seconds: DEFAULT_SECONDS[task.kind] })}>Время по типу ({DEFAULT_SECONDS[task.kind]} с)</button>
       </div>
       {(choice || order) && (
         <fieldset className="fr-editor__fields">
@@ -160,7 +168,7 @@ export function TaskFields({ task, editable, issues, onChange }: Props) {
         Заметка ведущему
         <textarea rows={2} maxLength={LIMITS.note} value={task.note} onChange={(e) => onChange({ note: e.target.value })} />
       </label>
-      {task.kind === "pictures" && <p className="muted small">Картинок в задании: {task.pictures.length}. Редактор изображений будет добавлен отдельно.</p>}
+      <TaskMedia gameId={gameId} task={task} editable={editable} hasIssue={hasIssue} onChange={onChange} />
       {issues.length > 0 && (
         <ul className="fr-editor__issues error edit-issue" tabIndex={-1}>
           {issues.map((error) => <li key={error.path}>{error.message}</li>)}

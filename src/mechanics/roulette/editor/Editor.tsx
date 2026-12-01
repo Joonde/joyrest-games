@@ -3,12 +3,13 @@ import { useConfirm } from "../../../components/ConfirmDialog";
 import { Tabs } from "../../../components/Tabs";
 import type { EditorProps } from "../../types";
 import {
-  catalogThemes, KIND_TITLES, LIMITS, newId, newTask, newTheme, POINTERS, RARITIES, RARITY_TITLES, SKINS,
+  catalogThemes, DEFAULT_WEIGHTS, KIND_TITLES, LIMITS, newId, newTask, newTheme, POINTERS, RARITIES, RARITY_TITLES, SKINS,
   THEME_ICONS, type BoardMode, type PointerId, type RouletteContent, type RouletteTask, type RouletteTheme, type SkinId,
 } from "../content";
 import { validateRoulette } from "../validate";
 import { TaskFields } from "./TaskFields";
 import { TaskImport } from "./TaskImport";
+import { WheelPreview } from "./WheelPreview";
 import "./editor.css";
 
 const sections = [
@@ -32,21 +33,34 @@ const iconNames: Record<RouletteTheme["icon"], string> = {
 };
 const boardNames: Record<BoardMode, string> = { each: "После каждого хода", rounds: "В конце круга", manual: "По кнопке на пульте" };
 
-export function RouletteEditor({ content, editable, gameTitle, onChange }: EditorProps<RouletteContent>) {
+export function RouletteEditor({ content, editable, gameTitle, gameAgeRating, gameId, onChange }: EditorProps<RouletteContent>) {
   const [section, setSection] = useState<Section>("content");
   const [themeId, setThemeId] = useState("");
   const [taskId, setTaskId] = useState("");
+  const [taskQuery, setTaskQuery] = useState("");
+  const [taskFilter, setTaskFilter] = useState("all");
   const [dialog, confirm] = useConfirm();
+  const currentContent = useRef(content);
+  currentContent.current = content;
   const taskList = useRef<HTMLElement>(null);
   const taskEditor = useRef<HTMLElement>(null);
   const theme = content.themes.find((t) => t.id === themeId) ?? content.themes[0];
   const task = theme?.tasks.find((t) => t.id === taskId) ?? theme?.tasks[0];
+  const query = taskQuery.trim().toLocaleLowerCase("ru");
+  const filteredTasks = theme?.tasks.filter((item) =>
+    (taskFilter === "all" || (taskFilter === "active" ? item.active : taskFilter === "adult" ? item.adult : !item.active)) &&
+    [item.title, item.text, KIND_TITLES[item.kind], RARITY_TITLES[item.rarity]].some((text) => text.toLocaleLowerCase("ru").includes(query))
+  ) ?? [];
   const available = catalogThemes(content);
   const errors = validateRoulette(content);
   const weightsError = errors.some((error) => error.path === "rarity/weights");
   const catalogError = errors.some((error) => error.path === "themes");
   const weightSum = RARITIES.reduce((sum, rarity) => sum + content.weights[rarity], 0);
-  const patch = (change: Partial<RouletteContent>) => onChange({ ...content, ...change });
+  const patch = (change: Partial<RouletteContent>) => {
+    const next = { ...currentContent.current, ...change };
+    currentContent.current = next;
+    onChange(next);
+  };
 
   useEffect(() => {
     const reveal = () => {
@@ -56,6 +70,8 @@ export function RouletteEditor({ content, editable, gameTitle, onChange }: Edito
       setSection(group === "rarity" ? "rarity" : "themes");
       if (id && group === "themes") setThemeId(id);
       if (task) setTaskId(task);
+      setTaskQuery("");
+      setTaskFilter("all");
     };
     window.addEventListener("joyrest:reveal-issues", reveal);
     return () => window.removeEventListener("joyrest:reveal-issues", reveal);
@@ -63,17 +79,24 @@ export function RouletteEditor({ content, editable, gameTitle, onChange }: Edito
 
   function updateTheme(change: Partial<RouletteTheme>) {
     if (!theme) return;
-    patch({ themes: content.themes.map((t) => t.id === theme.id ? { ...t, ...change } : t) });
+    patch({ themes: currentContent.current.themes.map((t) => t.id === theme.id ? { ...t, ...change } : t) });
   }
 
-  function updateTask(change: Partial<RouletteTask>) {
-    if (task && theme) updateTheme({ tasks: theme.tasks.map((t) => t.id === task.id ? { ...t, ...change } : t) });
+  function updateTask(change: Partial<RouletteTask> | ((task: RouletteTask) => Partial<RouletteTask>)) {
+    const latestTheme = currentContent.current.themes.find((item) => item.id === theme?.id);
+    if (!task || !latestTheme?.tasks.some((item) => item.id === task.id)) return;
+    updateTheme({ tasks: latestTheme.tasks.map((item) => {
+      if (item.id !== task.id) return item;
+      return { ...item, ...(typeof change === "function" ? change(item) : change) };
+    }) });
   }
 
   function addTasks(tasks: RouletteTask[]) {
     if (!theme || tasks.length + theme.tasks.length > LIMITS.tasks) return;
     updateTheme({ tasks: [...theme.tasks, ...tasks] });
     setTaskId(tasks[0]?.id ?? "");
+    setTaskQuery("");
+    setTaskFilter("all");
     showOnPhone(taskEditor);
   }
 
@@ -84,12 +107,13 @@ export function RouletteEditor({ content, editable, gameTitle, onChange }: Edito
       <div id={`fr-panel-${section}`} role="tabpanel" aria-labelledby={`fr-tab-${section}`}>
         {section === "content" && (
           <fieldset className="fr-editor__fields" disabled={!editable}>
-            <p><strong>{gameTitle || "Рулетка судьбы"}</strong> · Командная игра с экраном зала</p>
+            <p><strong>{gameTitle || "Рулетка судьбы"}</strong> · Командная игра с экраном зала{gameAgeRating && ` · ${gameAgeRating}`}</p>
             <label className="field">
               Описание игры
               <textarea rows={3} maxLength={LIMITS.description} value={content.description} onChange={(e) => patch({ description: e.target.value })} />
             </label>
             <p className="small">Тем в каталоге: {available.length}. Кругов: {content.rounds}. Тем на команду: {content.themesPerTeam}.</p>
+            <p className="muted small">Выбор тем → вращение → задание → результат. После последнего круга — награждение.</p>
             <p className={errors.length ? "error" : "success"}>{errors.length ? `Замечаний перед запуском: ${errors.length}` : "Игра готова к запуску."}</p>
           </fieldset>
         )}
@@ -132,7 +156,23 @@ export function RouletteEditor({ content, editable, gameTitle, onChange }: Edito
                     </label>
                     <label className="fr-editor__check"><input type="checkbox" checked={theme.active} onChange={(e) => updateTheme({ active: e.target.checked })} /> Тема включена</label>
                   </fieldset>
-                  {theme.tasks.map((t) => (
+                  {theme.tasks.length > 0 && (
+                    <div className="fr-editor__fields">
+                      <label className="field">
+                        Поиск заданий
+                        <input type="search" value={taskQuery} onChange={(e) => setTaskQuery(e.target.value)} />
+                      </label>
+                      <label className="field">
+                        Какие задания показать
+                        <select value={taskFilter} onChange={(e) => setTaskFilter(e.target.value)}>
+                          <option value="all">Все</option><option value="active">Включённые</option>
+                          <option value="inactive">Выключенные</option><option value="adult">18+</option>
+                        </select>
+                      </label>
+                    </div>
+                  )}
+                  {theme.tasks.length > 0 && filteredTasks.length === 0 && <p className="muted small">По этому запросу заданий нет.</p>}
+                  {filteredTasks.map((t) => (
                     <button key={t.id} type="button" className="btn btn--secondary" aria-pressed={t.id === task?.id} onClick={() => { setTaskId(t.id); showOnPhone(taskEditor); }}>
                       {t.title || "Задание без названия"}{!t.active && " · выключено"}
                     </button>
@@ -154,7 +194,7 @@ export function RouletteEditor({ content, editable, gameTitle, onChange }: Edito
                   <h3>Редактор задания</h3>
                   {task ? (
                     <>
-                      <TaskFields key={task.id} task={task} editable={editable} issues={errors.filter((error) => error.path.startsWith(`themes/${theme.id}/tasks/${task.id}/`))} onChange={updateTask} />
+                      <TaskFields key={task.id} gameId={gameId} defaultPoints={content.rarityPoints[task.rarity]} task={task} editable={editable} issues={errors.filter((error) => error.path.startsWith(`themes/${theme.id}/tasks/${task.id}/`))} onChange={updateTask} />
                       {editable && (
                         <div className="row">
                           <button type="button" className="btn btn--secondary" disabled={theme.tasks.length >= LIMITS.tasks} onClick={() => addTasks([{ ...task, id: newId("t") }])}>Дублировать</button>
@@ -191,12 +231,14 @@ export function RouletteEditor({ content, editable, gameTitle, onChange }: Edito
                 </div>
               ))}
             </div>
+            <p className="muted small">Платформа выбирает редкость по её шансу. Если в теме нет подходящего задания, берёт доступную редкость. Задания темы не повторяются, пока есть несыгранные.</p>
+            <button type="button" className="btn btn--secondary" onClick={() => patch({ weights: { ...DEFAULT_WEIGHTS } })}>Вернуть шансы 60 / 30 / 10</button>
             <label className="fr-editor__check"><input type="checkbox" checked={content.noTwoLegendary} onChange={(e) => patch({ noTwoLegendary: e.target.checked })} /> Не выдавать два легендарных задания подряд одной команде</label>
           </fieldset>
         )}
         {section === "wheel" && (
-          <fieldset className="fr-editor__fields" disabled={!editable}>
-            <p className="muted small">Длительность уже действует в игре. Выбранные вид, указатель и заставка сохраняются для следующих этапов.</p>
+          <div className="fr-editor__fields">
+            <fieldset className="fr-editor__fields" disabled={!editable}>
             <div className="fr-editor__grid">
               <label className="field">
                 Вид колеса
@@ -218,7 +260,9 @@ export function RouletteEditor({ content, editable, gameTitle, onChange }: Edito
               </label>
             </div>
             <label className="fr-editor__check"><input type="checkbox" checked={content.intro} onChange={(e) => patch({ intro: e.target.checked })} /> Показывать заставку перед заданием</label>
-          </fieldset>
+            </fieldset>
+            <WheelPreview content={content} />
+          </div>
         )}
         {section === "rules" && (
           <fieldset className="fr-editor__fields" disabled={!editable}>
@@ -247,7 +291,6 @@ export function RouletteEditor({ content, editable, gameTitle, onChange }: Edito
                 </select>
               </label>
             </div>
-            <p className="muted small">Режим автоматического показа таблицы сохраняется для следующего этапа.</p>
             <label className="fr-editor__check"><input type="checkbox" checked={content.phoneImages} onChange={(e) => patch({ phoneImages: e.target.checked })} /> Показывать изображения на телефонах</label>
             <label className="fr-editor__check"><input type="checkbox" checked={content.adult} onChange={(e) => patch({ adult: e.target.checked })} /> Разрешить задания 18+</label>
           </fieldset>

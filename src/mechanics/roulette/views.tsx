@@ -1,5 +1,6 @@
 // «Рулетка судьбы»: экран зала и телефоны.
 import { useEffect, useState } from "react";
+import { BoardView } from "../../components/live/BoardView";
 import { useServerNow } from "../../components/live/useServerNow";
 import { MediaImage } from "../../components/media/MediaImage";
 import { NameText } from "../../components/NameText";
@@ -7,12 +8,15 @@ import { pointsLabel } from "../../core/results";
 import { acceptsAnswers, secondsLeft } from "../../core/session";
 import type { Session } from "../../data/types";
 import type { PlayerViewProps, ViewProps } from "../types";
-import { catalogThemes, MAX_TEAMS, RARITY_TITLES, sectorLabel, themeById, type RouletteContent, type RouletteTask } from "./content";
+import { catalogThemes, MAX_TEAMS, RARITY_TITLES, themeById, type RouletteContent, type RouletteTask } from "./content";
 import { isReady, parseRouletteResult, parseThemesAnswer, themesNeeded, type RouletteResult, type ThemesAnswer } from "./logic";
 import { wheelRotation } from "./spin";
-import { currentTask } from "./turn";
+import { currentTask, nextTurn } from "./turn";
+import { RouletteTaskVideo } from "./TaskVideo";
+import { useTaskMusic } from "./useTaskMusic";
 import { orderShown } from "../quiz/logic";
 import { activeTeams, taskAnswerSlot, type TaskAnswer } from "./tasks";
+import { WheelFace } from "./WheelFace";
 import { TaskAnswerForm } from "./TaskAnswerForm";
 import "./roulette.css";
 
@@ -34,51 +38,13 @@ function outOfQueue(session: Session, r: RouletteResult, pid: string): boolean {
   return teamsOf(session, r).extra.includes(pid);
 }
 
-const SECTOR_COLORS = ["#842844", "#3f5688", "#176173", "#795718", "#853e25", "#3d654e"];
-
-function wheelPoint(angle: number, radius: number): [number, number] {
-  const rad = angle * Math.PI / 180;
-  return [50 + radius * Math.sin(rad), 50 - radius * Math.cos(rad)];
-}
-
 function Wheel({ session, content, r }: { session: Session; content: RouletteContent; r: RouletteResult }) {
   const reduceMotion = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const now = useServerNow(32, r.mode === "spinning" && !reduceMotion);
-  const count = r.sectors.length;
-  const span = 360 / Math.max(count, 1);
-  const angle = r.spin && r.mode === "spinning" && session.state.startedAt !== null && !reduceMotion
-    ? wheelRotation(r.spin, now - session.state.startedAt) : 0;
-  return (
-    <svg className="fr-wheel" viewBox="0 0 100 104" role="img" aria-label="Колесо с темами">
-      <circle cx="50" cy="50" r="48" className="fr-wheel__rim" />
-      <g transform={`rotate(${angle} 50 50)`}>
-        {r.sectors.map((id, index) => {
-          const theme = themeById(content, id);
-          const title = theme ? sectorLabel(theme) : "—";
-          const start = index * span;
-          const middle = start + span / 2;
-          const [sx, sy] = wheelPoint(start, 45);
-          const [ex, ey] = wheelPoint(start + span, 45);
-          const [tx, ty] = wheelPoint(middle, 32);
-          const color = SECTOR_COLORS[index === count - 1 && count % SECTOR_COLORS.length === 1 && count > 1 ? 1 : index % SECTOR_COLORS.length];
-          const size = count >= 12 ? 2.45 : count >= 8 ? 2.9 : 3.8;
-          return (
-            <g key={id}>
-              <title>{title}</title>
-              {count === 1 ? <circle cx="50" cy="50" r="45" fill={color} /> : (
-                <path d={`M50 50 L${sx} ${sy} A45 45 0 ${span > 180 ? 1 : 0} 1 ${ex} ${ey} Z`} fill={color} stroke="#e8bd7d" strokeWidth=".2" />
-              )}
-              <text x={tx} y={ty} transform={`rotate(${middle > 90 && middle < 270 ? middle + 180 : middle} ${tx} ${ty})`}
-                textAnchor="middle" dominantBaseline="central" fontSize={size} textLength={title.length * size * 0.6 > 23 ? 23 : undefined} lengthAdjust="spacingAndGlyphs" fill="#fff6e3">{title}</text>
-            </g>
-          );
-        })}
-      </g>
-      <circle cx="50" cy="50" r="9" className="fr-wheel__hub" />
-      <text x="50" y="51" textAnchor="middle" dominantBaseline="central" className="fr-wheel__brand">JR</text>
-      <path d="M45 0 H55 L50 12 Z" className="fr-wheel__pointer" />
-    </svg>
-  );
+  const angle = r.spin && r.mode === "spinning" && session.state.startedAt !== null
+    ? reduceMotion ? r.spin.angle : wheelRotation(r.spin, now - session.state.startedAt)
+    : 0;
+  return <WheelFace content={content} sectors={r.sectors} angle={angle} />;
 }
 
 function Wheelplan({ session, content, r }: { session: Session; content: RouletteContent; r: RouletteResult }) {
@@ -99,7 +65,7 @@ function Wheelplan({ session, content, r }: { session: Session; content: Roulett
   );
 }
 
-function TaskCard({ session, task, r, showImages }: { session: Session; task: RouletteTask; r: RouletteResult; showImages: boolean }) {
+function TaskCard({ session, task, r, showImages, hall = false }: { session: Session; task: RouletteTask; r: RouletteResult; showImages: boolean; hall?: boolean }) {
   const now = useServerNow(250, r.mode === "task" && session.state.stage === "question" && task.seconds > 0);
   const seconds = r.pause ? Math.ceil(r.pause.leftMs / 1000)
     : r.mode === "task" && session.state.stage === "question" ? secondsLeft(session.state, now)
@@ -110,6 +76,8 @@ function TaskCard({ session, task, r, showImages }: { session: Session; task: Ro
       <p>{RARITY_TITLES[task.rarity]} · {pointsLabel(task.points)}</p>
       <h2>{task.title}</h2>
       <p className="fr-task__text">{task.text}</p>
+      {showImages && task.imageId && <MediaImage gameId={session.gameId} mediaId={task.imageId} variant="full" alt={task.imageAlt}
+        className={`fr-task__image fr-task__image--${task.imageFit}`} />}
       {(task.kind === "choice" || task.kind === "speed") && task.options.length > 0 && (
         <ol className="fr-task__options">{task.options.map((option, i) => <li key={i}>{option}</li>)}</ol>
       )}
@@ -120,6 +88,9 @@ function TaskCard({ session, task, r, showImages }: { session: Session; task: Ro
         {task.pictures.map((picture, i) => <li key={i}>{picture.imageId &&
           <MediaImage gameId={session.gameId} mediaId={picture.imageId} variant="small" alt={picture.alt} />}</li>)}
       </ol>}
+      {hall && r.mode === "task" && task.video.source !== "none" && (
+        <RouletteTaskVideo key={task.id + ":" + task.video.source + ":" + task.video.url} task={task} playing={session.state.stage === "question" && !r.choosingOpponent} />
+      )}
       {r.mode === "judged" && (task.kind === "choice" || task.kind === "speed") && <p>Верный ответ: {task.correct.map((i) => task.options[i]).join(", ")}</p>}
       {r.mode === "judged" && (task.kind === "open" || task.kind === "buzz") && task.answers.length > 0 && <p>Ответ: {task.answers.join(", ")}</p>}
       {r.mode === "judged" && task.kind === "number" && task.numberAnswer !== null && <p>Ответ: {task.numberAnswer} {task.unit}</p>}
@@ -143,6 +114,14 @@ function TaskCard({ session, task, r, showImages }: { session: Session; task: Ro
 export function RouletteScreenView({ session, content }: ViewProps<RouletteContent>) {
   const r = parseRouletteResult(session.state.result);
   const { stage, step } = session.state;
+  const task = currentTask(content, r);
+  useTaskMusic(session, task, r);
+  const introUntil = content.intro && r.mode === "task" && stage === "ready" && !r.pause ? r.spin?.introUntil : undefined;
+  const now = useServerNow(120, introUntil !== undefined);
+  const completed = r.mode === "judged" && content.boardMode === "rounds" ? nextTurn(session, content, []) : null;
+  const next = completed ? parseRouletteResult(completed.state?.result).turn : null;
+  const showBoard = r.mode === "judged" && (content.boardMode === "each" || (completed !== null &&
+    (completed.state?.stage === "podium" || (next?.round ?? 0) > (r.turn?.round ?? 0))));
   if (stage === "ready" && step === 0) {
     return (
       <div className="fr-screen">
@@ -176,14 +155,23 @@ export function RouletteScreenView({ session, content }: ViewProps<RouletteConte
       </div>
     );
   }
-  const task = currentTask(content, r);
   return (
     <div className="fr-screen">
       <span className="quiz-screen__badge">Рулетка судьбы{r.turn ? " · ход " + r.turn.n + " · круг " + r.turn.round : ""}</span>
       {task && (r.mode === "task" || r.mode === "judged") ? (
         <>
-          <TaskCard session={session} task={task} r={r} showImages />
           <p className="fr-plan__turn">Ход команды <NameText name={nameOf(session, r.turn?.team)} /></p>
+          {introUntil && now < introUntil ? (
+            <article className="fr-task fr-task--intro">
+              <p>{RARITY_TITLES[task.rarity]}</p>
+              <h2>Выпало задание</h2>
+            </article>
+          ) : (
+            <div className={showBoard ? "fr-screen__result" : "fr-screen__task"}>
+              <TaskCard session={session} task={task} r={r} showImages hall />
+              {showBoard && <BoardView leaderboard={session.leaderboard} title="Счёт команд" showLast={false} limit={MAX_TEAMS} />}
+            </div>
+          )}
         </>
       ) : (
         <>

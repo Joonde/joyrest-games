@@ -43,6 +43,8 @@ export interface SpinRecord {
   durationMs: number;
   curve: number;
   buttonLabel?: string;
+  /** Серверное время, до которого экран показывает заставку готового задания. */
+  introUntil?: number;
   /** Задание уже меняли в этом ходу (Р-18). */
   replaced: boolean;
 }
@@ -133,6 +135,7 @@ function parseSpin(raw: unknown): SpinRecord | null {
     durationMs: Math.max(0, num(s.durationMs, 0)),
     curve: num(s.curve, 3),
     ...(typeof s.buttonLabel === "string" ? { buttonLabel: s.buttonLabel.slice(0, 40) } : {}),
+    ...(typeof s.introUntil === "number" && Number.isFinite(s.introUntil) ? { introUntil: s.introUntil } : {}),
     replaced: s.replaced === true,
   };
 }

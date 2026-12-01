@@ -108,6 +108,31 @@ describe("рулетка: вращение и ход команды", () => {
     expect(reopened.leaderboard.a?.score).toBe(0);
   });
 
+  it("ограничивает заставку временем после вращения, не запуская таймер задания", () => {
+    const ready = readyForSpin();
+    const spinning = apply(ready, startSpin(ready, content, "тест заставки"), 2_500);
+    const duration = parseRouletteResult(spinning.state.result).spin!.durationMs;
+    const shown = apply(spinning, openSpunTask(spinning), 2_500 + duration);
+    expect(shown.state.startedAt).toBeNull();
+    expect(parseRouletteResult(shown.state.result).spin?.introUntil).toBe(2_500 + duration + 2_000);
+  });
+
+  it("снимает штраф только за обычное задание и возвращает очки при откате", () => {
+    const shown = showTask();
+    const play = apply(shown, startTurnTask(shown, content), 10_000);
+    const withPenalty = { ...content, refusePenalty: 20 };
+    const scored = apply(play, judgeTurn(play, withPenalty, "skipped", []), 11_000);
+    expect(scored.leaderboard.a?.score).toBe(-20);
+    const back = apply(scored, backTurn(scored)?.change, 12_000);
+    expect(back.leaderboard.a?.score).toBe(0);
+    for (const tag of [{ adult: true }, { alcohol: true }, { sport: true }, { alt: "Безопасная замена" }]) {
+      const safe = { ...withPenalty, themes: withPenalty.themes.map((theme) => ({
+        ...theme, tasks: theme.tasks.map((item) => ({ ...item, ...tag })),
+      })) };
+      expect(judgeTurn(play, safe, "skipped", [])?.addScore).toEqual({});
+    }
+  });
+
   it("возвращает прошлый итог и не удаляет показанное задание при переходе к следующей команде", () => {
     const shown = showTask();
     const play = apply(shown, startTurnTask(shown, content), 10000);

@@ -681,6 +681,7 @@ function Editor({ initial, profile }: { initial: Game; profile: UserProfile }) {
             editable={editable}
             scope={game.scope}
             gameTitle={game.title}
+            gameAgeRating={game.ageRating}
             openGame={(path) => goBack(path)}
             onChange={(content) => edit({ content })}
           />

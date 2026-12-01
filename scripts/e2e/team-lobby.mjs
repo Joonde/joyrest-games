@@ -590,6 +590,21 @@ async function rouletteTurnScenario(host) {
   const gameId = new URL(setup.url()).pathname.split("/").at(-1);
   try {
     await setup.getByRole("button", { name: "Предпросмотр игры", exact: true }).waitFor({ timeout: WAIT });
+    await setup.getByRole("heading", { name: "Конструктор рулетки", exact: true }).waitFor({ timeout: WAIT });
+    await setup.getByRole("textbox", { name: "Описание игры", exact: true }).fill("Проверка общей студии");
+    await setup.getByRole("tab", { name: "Колесо и эффекты", exact: true }).click({ timeout: WAIT });
+    await setup.getByRole("combobox", { name: /^Вид колеса/ }).selectOption("neon");
+    await setup.getByRole("combobox", { name: /^Указатель/ }).selectOption("key");
+    const wheel = setup.getByRole("img", { name: "Колесо с темами", exact: true });
+    check(await wheel.getAttribute("data-skin") === "neon" && await wheel.getAttribute("data-pointer") === "key",
+      "на мобильной ширине предпросмотр показывает выбранный стиль и указатель");
+    await until(async () => {
+      const row = (await api("GET", `/api/games/${gameId}`, host.cookie)).data;
+      return row?.content?.skin === "neon" && row.content.pointer === "key" && row.content.description === "Проверка общей студии";
+    }, WAIT, "настройки конструктора сохранены общей студией");
+    await setup.reload();
+    check(await setup.getByRole("textbox", { name: /^Описание игры/ }).inputValue() === "Проверка общей студии",
+      "настройки личного шаблона сохранились после перезагрузки");
     ok("прямая ссылка создала готовый шаблон на мобильной ширине");
   } finally {
     const removed = await api("DELETE", `/api/games/${gameId}`, host.cookie);

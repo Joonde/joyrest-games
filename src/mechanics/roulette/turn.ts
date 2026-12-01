@@ -66,8 +66,9 @@ export function openSpunTask(session: Session): SessionChange | null {
   const r = parseRouletteResult(session.state.result);
   const { phase, stage, step } = session.state;
   if (phase !== "playing" || stage !== "reveal" || r.mode !== "spinning" || !r.spin) return null;
+  const introUntil = session.state.startedAt === null ? undefined : session.state.startedAt + r.spin.durationMs + 2_000;
   return {
-    state: { step: step + 1, stage: "ready", startedAt: null, timeLimit: null, answered: 0, revealed: false, result: { ...r, mode: "task" } },
+    state: { step: step + 1, stage: "ready", startedAt: null, timeLimit: null, answered: 0, revealed: false, result: { ...r, spin: { ...r.spin, introUntil }, mode: "task" } },
     expect: turnExpect(session),
   };
 }
@@ -142,7 +143,8 @@ export function judgeTurn(session: Session, content: RouletteContent, decision: 
     if (exists) return null;
   } else if (!exists || r.mode !== "task" || !task ||
     (stage !== "question" && !(stage === "ready" && decision === "skipped" && task.kind === "battle"))) return null;
-  const earned = decision === "accepted" && task?.kind !== "bonus" ? (task?.points ?? 0) : 0;
+  const penalty = decision === "skipped" && task && !task.adult && !task.alcohol && !task.sport && !task.alt ? content.refusePenalty : 0;
+  const earned = decision === "accepted" && task?.kind !== "bonus" ? (task?.points ?? 0) : -penalty;
   const extra = decision === "accepted" && task?.kind === "bonus" && task.effect === "extraSpin" && r.turn?.extra === false;
   return settleTurn(session, r, task, decision, answers, earned ? { [team]: earned } : {}, extra);
 }

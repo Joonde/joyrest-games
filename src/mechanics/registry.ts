@@ -48,6 +48,7 @@ import { roulette } from "./roulette";
 import { DEMO_ROULETTE_RAW } from "./roulette/demo";
 import { DEMO_MELODY, DEMO_QUIZ, DEMO_QUIZ_FORMATS } from "./quiz/demo";
 import { questionsLabel } from "../core/results";
+import { plural } from "../core/teamFormation";
 import type { AnyMechanic, Mechanic, Step, ValidationError } from "./types";
 import type { PlayMode } from "../data/types";
 
@@ -285,6 +286,10 @@ export function demoGamesNow(rooms: boolean): typeof demoGames {
 
 /** «8 вопросов» или «28 песен» — смотря какая игра. */
 export function stepsLabel(mechanicId: string, content: unknown): string {
+  if (mechanicId === roulette.id) {
+    const tasks = roulette.parse(content).themes.reduce((total, theme) => total + theme.tasks.length, 0);
+    return `${tasks} ${plural(tasks, "задание", "задания", "заданий")}`;
+  }
   const n = countQuestions(mechanicId, content);
   if (mechanicId === lotto.id) {
     const d10 = n % 10;

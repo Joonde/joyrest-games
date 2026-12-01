@@ -1,13 +1,11 @@
-import { lazy } from "react";
 import type { Mechanic } from "../types";
 import { createRoulette, mediaIds, parseRoulette, type RouletteContent } from "./content";
+import { RouletteEditorLazy } from "./editor/lazy";
 import { RouletteHostControls } from "./HostControls";
 import { rouletteSteps, score } from "./logic";
 import { roulettePreview } from "./preview";
 import { validateRoulette } from "./validate";
 import { RoulettePlayerView, RouletteScreenView, type RouletteAnswerValue } from "./views";
-
-const RouletteEditor = lazy(() => import("./Editor").then((m) => ({ default: m.RouletteEditor })));
 
 /**
  * «Рулетка судьбы» (паспорт LOGIC.md): капитаны выбирают темы, из них собирается общее колесо, команды по очереди крутят
@@ -21,7 +19,8 @@ export const roulette: Mechanic<RouletteContent, RouletteAnswerValue> = {
   create: createRoulette,
   parse: parseRoulette,
   mediaIds,
-  Editor: RouletteEditor,
+  Editor: RouletteEditorLazy,
+  wideEditor: true,
   ScreenView: RouletteScreenView,
   PlayerView: RoulettePlayerView,
   HostControls: RouletteHostControls,

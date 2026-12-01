@@ -161,7 +161,8 @@ function TeamGuide() {
 export function GuidePage({ profile }: { profile: UserProfile }) {
   const { hash } = useLocation();
   // Выбрали игру (#quiz, в том числе по ссылке из конструктора) — на странице только её раздел.
-  const selected = GAME_GUIDES.find((g) => g.mechanic === hash.slice(1));
+  const guides = hash === "#roulette" && location.hostname === "test.games.joy-rest.ru" ? ALL_GUIDES : GAME_GUIDES;
+  const selected = guides.find((g) => g.mechanic === hash.slice(1));
   const teams = hash === "#teams";
   useEffect(() => {
     if (!hash || selected || teams) return window.scrollTo(0, 0);

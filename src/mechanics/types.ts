@@ -136,6 +136,8 @@ export interface Mechanic<Content, AnswerValue, S extends Step = Step> {
   /** id картинок, на которые ссылается игра: копируются вместе с игрой. */
   mediaIds(content: Content): string[];
   Editor: ComponentType<EditorProps<Content>>;
+  /** Широкая страница студии для редактора с несколькими колонками. */
+  wideEditor?: boolean;
   ScreenView: ComponentType<ViewProps<Content>>;
   PlayerView: ComponentType<PlayerViewProps<Content, AnswerValue>>;
   HostControls: ComponentType<HostControlsProps<Content>>;

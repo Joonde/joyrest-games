@@ -25,6 +25,7 @@ export const pollsRepo = null;
 export const screenRepo = null;
 export const venuesRepo = null;
 export const teamRepo = null;
+export const teamLobbyRepo = null;
 export const telegramRepo = null;
 export const eventsRepo = null;
 export const clientsRepo = null;

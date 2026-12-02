@@ -10,6 +10,7 @@ export const MECHANICS = {
   millionaire: { modes: ["teams", "solo"], demos: 1 },
   hundred: { modes: ["teams", "solo"], demos: 4 },
   survival: { modes: ["teams"], demos: 1 },
+  roulette: { modes: ["teams"], demos: 2, players: [3, 5] },
   dragon: { modes: ["teams"], demos: 2 },
   mafia: { modes: ["solo"], demos: 1, players: [6, 9] },
   spy: { modes: ["solo"], demos: 1, players: [5, 11] },
@@ -34,7 +35,6 @@ export const MECHANICS = {
 export const SKIPPED = {
   bublikator: "игровая комната быстрого канала — свои стенды bublikator-phone/-screen/-host",
   matryoshka: "игровая комната быстрого канала, Блок 3a — только правила (стенды — в 3b–3d)",
-  roulette: "«Рулетка судьбы», этап 1 — только выбор тем, колеса и заданий ещё нет",
 };
 
 /** Строки журнала о пропущенных играх: все (без выбора игр) или только выбранные (`only` — список из поля «games»). */

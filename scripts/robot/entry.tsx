@@ -567,7 +567,27 @@ async function confirmDialogs(): Promise<void> {
 
 /** Телефоны: заполнить поля и нажать что-то из доступного. */
 async function phonesAct(): Promise<void> {
+  let rouletteCaptain = 0;
   for (const root of document.querySelectorAll("[data-phone]")) {
+    if (MECHANIC === "roulette" && modeOf(store.session) === "themes") {
+      const themes = [...root.querySelectorAll<HTMLInputElement>('.fr-pick input[type="checkbox"]')];
+      const confirm = [...root.querySelectorAll("button")].find((button) => text(button) === "Подтвердить");
+      if (!themes.length || !confirm) continue;
+      const offset = rouletteCaptain++;
+      for (let i = 0; i < themes.length && confirm.disabled; i++) {
+        const input = themes[(offset + i) % themes.length]!;
+        if (!input.disabled && !input.checked) {
+          input.click();
+          await sleep(10);
+        }
+      }
+      if (!confirm.disabled) {
+        count("телефон: подтвердить темы");
+        confirm.click();
+        await sleep(10);
+      }
+      continue;
+    }
     if (!chance(0.7)) continue;
     for (const field of root.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea")) {
       const f = field as HTMLInputElement;

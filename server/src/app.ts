@@ -9,7 +9,8 @@ import { join } from "node:path";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import type { Sql } from "postgres";
-import { registerAuth, type AuthOptions } from "./auth";
+import { actorOf, registerAuth, sessionUser, type AuthOptions } from "./auth";
+import { canManageHosts } from "../../src/data/permissions";
 import { registerCalendar } from "./calendar";
 import { registerEvents } from "./events";
 import { registerGames, type GamesOptions } from "./games";
@@ -40,6 +41,8 @@ export interface AppOptions {
   version: string;
   /** Папка с собранным сайтом (dist); null — сайт не раздаём (тесты). */
   publicDir: string | null;
+  /** Снимок прогресса для владельца на территории test. */
+  progressFile?: string;
   /** Проверка базы: true — отвечает. */
   checkDatabase: () => Promise<boolean>;
   /**
@@ -177,6 +180,24 @@ export function buildApp(options: AppOptions): FastifyInstance {
   if (options.sql) {
     const isSite = site ? site.isSite : undefined;
     registerAuth(app, { ...options.auth, sql: options.sql, isSite });
+    if (!lite && options.dataBackend === "server" && options.progressFile && existsSync(options.progressFile)) {
+      const sql = options.sql;
+      const build = /^[a-f0-9]{8,40}$/.test(options.version) ? options.version.slice(0, 8) : "";
+      const progress = readFileSync(options.progressFile, "utf8")
+        .replace('name="joyrest-build" content=""', `name="joyrest-build" content="${build}"`);
+      app.get("/studio/progress", async (request, reply) => {
+        if (request.hostname !== "test.games.joy-rest.ru") return reply.callNotFound();
+        reply.header("Cache-Control", "private, no-store");
+        const user = await sessionUser(sql, request, reply);
+        if (!user || user.must_change_password || !canManageHosts(actorOf(user))) {
+          return reply.redirect("/studio/progress/access");
+        }
+        return reply
+          .header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
+          .type("text/html; charset=utf-8")
+          .send(progress);
+      });
+    }
     registerGames(app, { ...options.games, sql: options.sql, isSite, mediaDir: options.mediaDir ?? null });
     const hub = registerLive(app, { ...options.live, sql: options.sql, isSite, brandings: !lite });
     // Быстрый канал: игровые комнаты в памяти (CLAUDE.md, «Быстрый канал (комнаты)»).

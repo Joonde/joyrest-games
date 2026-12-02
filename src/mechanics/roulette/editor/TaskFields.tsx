@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { readNumber } from "../../quiz/orderNumber";
 import type { ValidationError } from "../../types";
-import { DEFAULT_SECONDS, EFFECT_TITLES, KIND_TITLES, LIMITS, parseSeconds, RARITIES, RARITY_TITLES, TASK_KINDS, type RouletteTask } from "../content";
+import { BONUS_EFFECTS, DEFAULT_SECONDS, EFFECT_TITLES, KIND_TITLES, LIMITS, parseSeconds, RARITIES, RARITY_TITLES, TASK_KINDS, type RouletteTask } from "../content";
 
 import { TaskMedia, type TaskPatch } from "./TaskMedia";
 
@@ -148,9 +148,11 @@ export function TaskFields({ gameId, defaultPoints, task, editable, issues, onCh
       {task.kind === "bonus" && (
         <label className="field">
           Бонус
-          <select value={task.effect} aria-invalid={hasIssue("effect")} onChange={() => onChange({ effect: "extraSpin" })}>
-            <option value="extraSpin">{EFFECT_TITLES.extraSpin}</option>
-            {task.effect !== "extraSpin" && <option value={task.effect} disabled>{EFFECT_TITLES[task.effect]} · пока недоступен</option>}
+          <select value={task.effect} aria-invalid={hasIssue("effect")} onChange={(e) => {
+            const effect = BONUS_EFFECTS.find((kind) => kind === e.target.value);
+            if (effect) onChange({ effect });
+          }}>
+            {BONUS_EFFECTS.map((effect) => <option key={effect} value={effect}>{EFFECT_TITLES[effect]}</option>)}
           </select>
         </label>
       )}

@@ -3,10 +3,11 @@ import { buzzOrder, buzzRight, buzzWrong, EMPTY_BUZZ, isBuzz, syncBuzz } from ".
 import { startPodium } from "../../core/podium";
 import { answerDeadline, answersMark, MAX_SCORE_DELTA, resultKey } from "../../core/session";
 import type { Answer, Participant, Session, SessionChange } from "../../data/types";
+import { activeEffects, cancelEffects, consumeEffects, keepRecentEffects, restoreJudgedEffects, riskOf, scoreWithEffects, spinThemeOf, themeOptions } from "./bonuses";
 import { themeById, type RouletteContent, type RouletteTask } from "./content";
 import { LOG_LIMIT, parseRouletteResult, PERMANENT_KEYS, queueWithLate, type LogEntry, type RouletteResult, type SpinRecord } from "./logic";
 import { pickTask, seededRandom, spinOutcome, type Fallback } from "./spin";
-import { activeTeams, automaticTask, battleVotes, ratingScore, taskScores, validTaskAnswers } from "./tasks";
+import { activeTeams, automaticTask, battleVotes, ratingScore, roundScore, taskScores, validTaskAnswers } from "./tasks";
 
 export type TaskDecision = "accepted" | "rejected" | "skipped" | "removed";
 
@@ -27,7 +28,8 @@ export function spinAnswer(session: Session, answers: readonly Answer[]): Answer
   return answers.find((answer) => answer.step === step && answer.pid === r.turn?.team &&
     (startedAt === null || (answer.submittedAt !== null && answer.submittedAt >= startedAt)) &&
     (isBuzz(answer.value) || (typeof answer.value === "object" && answer.value !== null &&
-      "spin" in answer.value && answer.value.spin === true)));
+      "spin" in answer.value && answer.value.spin === true &&
+      (!("themeId" in answer.value) || themeOptions(r).includes(spinThemeOf(answer.value) ?? "")))));
 }
 
 function recordTask(r: RouletteResult, spin: SpinRecord, played: string[], kind: "spin" | "replace", fallbacks: Fallback[]): RouletteResult {
@@ -41,11 +43,12 @@ function recordTask(r: RouletteResult, spin: SpinRecord, played: string[], kind:
   };
 }
 
-export function startSpin(session: Session, content: RouletteContent, seed: string, buttonLabel?: string): SessionChange | null {
+export function startSpin(session: Session, content: RouletteContent, seed: string, buttonLabel?: string, forcedTheme?: string): SessionChange | null {
   const r = parseRouletteResult(session.state.result);
   if (!canSpin(session, r) || !r.turn) return null;
+  if (forcedTheme !== undefined && !themeOptions(r).includes(forcedTheme)) return null;
   const rolled = spinOutcome(content, {
-    sectors: r.sectors, played: r.played, extra: r.turn.extra, lastRarity: r.lastRarity[r.turn.team] ?? null,
+    sectors: r.sectors, played: r.played, extra: r.turn.extra, lastRarity: r.lastRarity[r.turn.team] ?? null, forcedTheme,
   }, seed);
   if (!rolled) return null;
   const { themeId, taskId, rarity, angle, durationMs, curve, played, fallbacks } = rolled;
@@ -53,10 +56,12 @@ export function startSpin(session: Session, content: RouletteContent, seed: stri
     id: session.state.step + ":" + seed, themeId, taskId, rarity, angle, durationMs, curve, replaced: false,
     ...(buttonLabel ? { buttonLabel: buttonLabel.slice(0, 40) } : {}),
   };
+  const choice = activeEffects(r, "chooseTheme")[0];
+  const effects = choice ? consumeEffects(r.effects, [choice.id]) : r.effects;
   return {
     state: {
       stage: "reveal", revealed: false, startedAt: "server", timeLimit: null, answered: 0,
-      result: { ...recordTask(r, spin, played, "spin", fallbacks), mode: "spinning" },
+      result: { ...recordTask(r, spin, played, "spin", fallbacks), mode: "spinning", effects },
     },
     expect: turnExpect(session),
   };
@@ -100,11 +105,42 @@ export function startTurnTask(session: Session, content: RouletteContent): Sessi
   const r = parseRouletteResult(session.state.result);
   const task = currentTask(content, r);
   if (!task || !availableTurn(session, r) || session.state.stage !== "ready" || r.pause || r.battleTally) return null;
+  if (needsRiskChoice(r, task)) return {
+    state: { stage: "question", startedAt: "server", timeLimit: null, answered: 0,
+      result: { ...r, choosingRisk: true } },
+    expect: turnExpect(session),
+  };
   if (task.kind === "battle" && !battlePair(session, r)) return null;
   return {
     state: { stage: "question", startedAt: "server", timeLimit: task.seconds || null, revealed: false,
       result: { ...r, buzz: task.kind === "buzz" ? EMPTY_BUZZ : null } },
     expect: turnExpect(session),
+  };
+}
+
+export function needsRiskChoice(r: RouletteResult, task: RouletteTask): boolean {
+  return task.kind !== "bonus" && r.risk == null && activeEffects(r, "doubleOrNothing").length > 0;
+}
+
+export function riskAnswer(session: Session, r: RouletteResult, answers: readonly Answer[]): boolean | null {
+  for (const answer of answers) {
+    if (answer.pid !== r.turn?.team || answer.step !== session.state.step || answer.submittedAt === null ||
+      (session.state.startedAt !== null && answer.submittedAt < session.state.startedAt)) continue;
+    const value = riskOf(answer.value);
+    if (value !== null) return value;
+  }
+  return null;
+}
+
+export function resolveRisk(session: Session, answers: readonly Answer[], fallback = false): SessionChange | null {
+  const r = parseRouletteResult(session.state.result);
+  if (!availableTurn(session, r) || !r.choosingRisk || session.state.stage !== "question") return null;
+  const risk = riskAnswer(session, r, answers);
+  if (risk === null && !fallback) return null;
+  return {
+    state: { stage: "ready", startedAt: null, timeLimit: null, answered: 0,
+      result: { ...r, choosingRisk: false, risk: risk ?? false } },
+    expect: { ...turnExpect(session), answers: answersMark(session.state.step, answers) },
   };
 }
 
@@ -141,7 +177,7 @@ export function judgeTurn(session: Session, content: RouletteContent, decision: 
   const task = currentTask(content, r);
   if (decision === "removed") {
     if (exists) return null;
-  } else if (!exists || r.mode !== "task" || !task ||
+  } else if (!exists || r.mode !== "task" || r.choosingRisk || !task ||
     (stage !== "question" && !(stage === "ready" && decision === "skipped" && task.kind === "battle"))) return null;
   const penalty = decision === "skipped" && task && !task.adult && !task.alcohol && !task.sport && !task.alt ? content.refusePenalty : 0;
   const earned = decision === "accepted" && task?.kind !== "bonus" ? (task?.points ?? 0) : -penalty;
@@ -149,17 +185,29 @@ export function judgeTurn(session: Session, content: RouletteContent, decision: 
   return settleTurn(session, r, task, decision, answers, earned ? { [team]: earned } : {}, extra);
 }
 
-function settleTurn(session: Session, r: RouletteResult, task: RouletteTask | undefined, decision: TaskDecision, answers: readonly Answer[],
+function settleTurn(session: Session, r: RouletteResult, task: RouletteTask | undefined, decision: TaskDecision | undefined, answers: readonly Answer[],
   scores: Record<string, number>, extra = false, votes?: Record<string, number>): SessionChange {
   const team = r.turn!.team;
+  const outcome = task && decision !== "removed"
+    ? scoreWithEffects(r, task, team, scores[team] ?? 0, decision ?? "accepted", session.leaderboard[team]?.score ?? 0) : null;
+  const adjusted = Object.fromEntries(Object.entries(scores).map(([id, points]) => [id, roundScore(points)]));
+  if (outcome && (team in scores || outcome.score !== 0)) adjusted[team] = outcome.score;
+  if (outcome?.score === 0 && (scores[team] ?? 0) < 0) delete adjusted[team];
+  const verdict = decision ?? (Object.values(adjusted).some((points) => points > 0) ? "accepted" : "rejected");
+  const usedEffects = outcome?.used ?? [];
+  const effects = consumeEffects(cancelEffects(r.effects, session.leaderboard), usedEffects);
+  if (decision === "accepted" && task?.kind === "bonus" && (task.effect !== "extraSpin" || extra)) {
+    effects.push({ id: r.turn!.n, team, kind: task.effect, status: "active" });
+  }
   return {
     state: {
       stage: "reveal", revealed: true,
-      result: { ...r, mode: "judged", judged: { decision, earned: scores[team] ?? 0, extra, scores, votes },
+      result: { ...r, mode: "judged", effects, choosingRisk: false,
+        judged: { decision: verdict, earned: adjusted[team] ?? 0, extra, scores: adjusted, votes, usedEffects },
         lastRarity: task ? { ...r.lastRarity, [team]: task.rarity } : r.lastRarity,
         lastOpponents: r.opponent ? { ...r.lastOpponents, [team]: r.opponent } : r.lastOpponents },
     },
-    addScore: scores,
+    addScore: adjusted,
     expect: { ...turnExpect(session), answers: answersMark(session.state.step, answers) },
   };
 }
@@ -167,12 +215,12 @@ function settleTurn(session: Session, r: RouletteResult, task: RouletteTask | un
 export function autoJudge(session: Session, content: RouletteContent, answers: readonly Answer[]): SessionChange | null {
   const r = parseRouletteResult(session.state.result);
   const task = currentTask(content, r);
-  if (!task || !availableTurn(session, r) || !r.turn || session.state.stage !== "question") return null;
+  if (!task || !availableTurn(session, r) || !r.turn || r.choosingRisk || session.state.stage !== "question") return null;
   const order = activeTeams(r.order, session.leaderboard);
-  const scores = automaticTask(task) ? taskScores(task, r, session.state, order, answers)
+  const scores = automaticTask(task) ? taskScores(task, r, session.state, order, answers, false)
     : (task.kind === "dance" || task.kind === "karaoke") && task.rate === "captains"
-      ? { [r.turn.team]: ratingScore(task, r, session.state, order, answers) } : null;
-  return scores && settleTurn(session, r, task, Object.values(scores).some((n) => n > 0) ? "accepted" : "rejected", answers, scores);
+      ? { [r.turn.team]: ratingScore(task, r, session.state, order, answers, false) } : null;
+  return scores && settleTurn(session, r, task, undefined, answers, scores);
 }
 
 export function battlePair(session: Session, r: RouletteResult): [string, string] | null {
@@ -184,7 +232,7 @@ export function battlePair(session: Session, r: RouletteResult): [string, string
 export function setBattleOpponent(session: Session, content: RouletteContent, opponent: string | null, answers: readonly Answer[] = []): SessionChange | null {
   const r = parseRouletteResult(session.state.result);
   const task = currentTask(content, r);
-  if (!task || task.kind !== "battle" || !availableTurn(session, r) || !r.turn || r.pause || (r.battleTally && battlePair(session, r))) return null;
+  if (!task || task.kind !== "battle" || !availableTurn(session, r) || !r.turn || r.choosingRisk || r.pause || (r.battleTally && battlePair(session, r))) return null;
   const order = activeTeams(r.order, session.leaderboard);
   const own = r.turn.team;
   const picking = session.state.stage === "question" && r.choosingOpponent;
@@ -226,7 +274,7 @@ export function closeBattle(session: Session, content: RouletteContent, answers:
   const task = currentTask(content, r);
   const pair = battlePair(session, r);
   const stage = session.state.stage;
-  if (task?.kind !== "battle" || !availableTurn(session, r) || !pair || r.choosingOpponent ||
+  if (task?.kind !== "battle" || !availableTurn(session, r) || !pair || r.choosingOpponent || r.choosingRisk ||
     (stage !== "question" && (stage !== "ready" || !r.battleTally))) return null;
   const [a, b] = pair;
   const voted = battleUsesVote(session, task, r, participants);
@@ -247,7 +295,7 @@ export function closeBattle(session: Session, content: RouletteContent, answers:
 export function updateTaskBuzz(session: Session, content: RouletteContent, answers: readonly Answer[], verdict?: "right" | "wrong" | "close"): SessionChange | null {
   const r = parseRouletteResult(session.state.result);
   const task = currentTask(content, r);
-  if (task?.kind !== "buzz" || !availableTurn(session, r) || session.state.stage !== "question") return null;
+  if (task?.kind !== "buzz" || !availableTurn(session, r) || r.choosingRisk || session.state.stage !== "question") return null;
   const valid = validTaskAnswers(task, r, session.state, activeTeams(r.order, session.leaderboard), answers);
   const base = r.buzz ?? EMPTY_BUZZ;
   const fresh = syncBuzz(base, buzzOrder(valid, session.state.step), valid, session.state.step);
@@ -284,11 +332,16 @@ export function acceptOpenAnswer(session: Session, content: RouletteContent, ans
     session.state.phase !== "playing" || session.state.stage !== "reveal") return null;
   const order = activeTeams(r.order, session.leaderboard);
   if (!validTaskAnswers(task, r, session.state, order, answers).some((a) => a.pid === team)) return null;
-  const change = adjustTurnScore(session, team, task.points);
-  const adjusted = parseRouletteResult(change?.state?.result ?? session.state.result).judged!;
+  const scores = r.judged.scores ?? { [team]: r.judged.earned };
+  const previous = scores[team] ?? 0;
+  const effects = restoreJudgedEffects(r);
+  const outcome = scoreWithEffects({ ...r, effects }, task, team, task.points, "accepted",
+    (session.leaderboard[team]?.score ?? 0) - previous);
   return {
-    ...change,
-    state: { result: { ...r, judged: { ...adjusted, decision: "accepted" } } },
+    addScore: { [team]: outcome.score - previous },
+    state: { result: { ...r, effects: consumeEffects(effects, outcome.used),
+      judged: { ...r.judged, decision: "accepted", earned: outcome.score,
+        scores: { ...scores, [team]: outcome.score }, usedEffects: outcome.used } } },
     expect: { ...turnExpect(session), answers: answersMark(session.state.step, answers) },
   };
 }
@@ -305,17 +358,21 @@ export function nextTurn(session: Session, content: RouletteContent, participant
   const remaining = order.find((id) => !passed.has(id));
   const round = hasExtra || remaining ? turn.round : turn.round + 1;
   if (order.length < 2 || round > content.rounds || !order[0]) {
-    const podium = startPodium(session);
+    const podium = startPodium({ ...session, state: { ...session.state,
+      result: { ...r, effects: cancelEffects(r.effects, session.leaderboard, true) } } });
     return { ...podium, expect: turnExpect(session) };
   }
   const team = hasExtra ? turn.team : (remaining ?? order[0]);
+  const extra = activeEffects(r, "extraSpin")[0];
+  const effects = keepRecentEffects(cancelEffects(
+    hasExtra && extra ? consumeEffects(r.effects, [extra.id]) : r.effects, session.leaderboard));
   const local = Object.fromEntries(Object.entries(r).filter(([key]) => !(PERMANENT_KEYS as readonly string[]).includes(key)));
   const clock = { startedAt: session.state.startedAt, timeLimit: session.state.timeLimit };
   const before = makeBefore("reveal", { ...local, clock }, session.state.answered);
   return {
     state: {
       step: step + 1, stage: "question", startedAt: "server", timeLimit: null, revealed: false, answered: 0,
-      result: { ...r, order, mode: "spin", turn: { n: turn.n + 1, round, team, extra: hasExtra }, spin: null, pause: null, pauses: [], judged: null, opponent: null, choosingOpponent: false, battleTally: null, buzz: null, before },
+      result: { ...r, order, effects, risk: null, choosingRisk: false, mode: "spin", turn: { n: turn.n + 1, round, team, extra: hasExtra }, spin: null, pause: null, pauses: [], judged: null, opponent: null, choosingOpponent: false, battleTally: null, buzz: null, before },
     },
     expect: turnExpect(session),
   };
@@ -329,7 +386,7 @@ export function backTurn(session: Session): { change: SessionChange; clearAnswer
     const scores = r.judged.scores ?? { [r.turn.team]: r.judged.earned };
     return {
       change: {
-        state: { stage: "question", revealed: false, result: { ...r, mode: "task", judged: null, battleTally: null, buzz: r.buzz ? { ...r.buzz, winner: null } : null } },
+        state: { stage: "question", revealed: false, result: { ...r, mode: "task", effects: cancelEffects(restoreJudgedEffects(r), session.leaderboard), judged: null, battleTally: null, buzz: r.buzz ? { ...r.buzz, winner: null } : null } },
         addScore: Object.fromEntries(Object.entries(scores).map(([id, points]) => [id, -points])),
         expect: turnExpect(session),
       },
@@ -342,7 +399,7 @@ export function backTurn(session: Session): { change: SessionChange; clearAnswer
     change: {
       state: {
         step: step - 1, stage: before.stage, revealed: true, startedAt: null, timeLimit: null, answered: before.answered,
-        result: { ...r, ...result },
+        result: { ...r, ...result, effects: cancelEffects(parseRouletteResult(result).effects, session.leaderboard) },
       },
       expect: turnExpect(session),
     },

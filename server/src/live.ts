@@ -30,6 +30,7 @@ import { actorOf, apiGuard, deviceCookie, identityOf, tokenHash, type Identity }
 import { canHardwareBuzz, canTeamMemberBuzz, type HardwareSource } from "../../src/core/hardware";
 import { snapshotContent } from "../../src/core/games";
 import { parseLotto } from "../../src/mechanics/lotto/content";
+import { cancelStoredEffects, riskOf, spinThemeOf, themeOptions } from "../../src/mechanics/roulette/bonuses";
 import { parseRoulette } from "../../src/mechanics/roulette/content";
 import { parseRouletteResult, parseThemesAnswer } from "../../src/mechanics/roulette/logic";
 import { acceptsTaskAnswer, activeTeams } from "../../src/mechanics/roulette/tasks";
@@ -503,6 +504,10 @@ export function applyChange(state: SessionState, board: Leaderboard, change: Che
   for (const [pid, entry] of Object.entries(change.leaderboard)) {
     if (entry === null) delete leaderboard[pid];
     else leaderboard[pid] = entry;
+  }
+  if (mechanic === "roulette") {
+    const cancelled = cancelStoredEffects(next.result, (team) => next.phase === "finished" || leaderboard[team]?.kind !== "team");
+    if (cancelled) next.result = cancelled;
   }
   return { state: next, leaderboard: adjustBoard(leaderboard, change.addScore, change.rename, change.patch) };
 }
@@ -1683,6 +1688,7 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
               submitted_at = excluded.submitted_at, source = excluded.source,
               hardware_event_id = excluded.hardware_event_id, hardware_binding_id = excluded.hardware_binding_id, buzz_author = excluded.buzz_author
             where answers.submitted_at < ${staleBefore}
+              or (${fresh.mechanic === "roulette"} and answers.value ? 'rouletteRisk')
             returning step, pid, uid, value, submitted_at, source, buzz_author`;
           return answer ? { status: "sent", answer } : { status: "rejected" };
         });
@@ -1885,7 +1891,10 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
           if (roulette.mode === "themes") {
             if (personal || !parseThemesAnswer(body.value, content)) return undefined;
           } else if (roulette.mode === "spin") {
-            if (personal || team !== roulette.turn?.team || !isRecord(body.value) || body.value.spin !== true) return undefined;
+            if (personal || team !== roulette.turn?.team || !isRecord(body.value) || body.value.spin !== true ||
+              ("themeId" in body.value && !themeOptions(roulette).includes(spinThemeOf(body.value) ?? ""))) return undefined;
+          } else if (roulette.mode === "task" && roulette.choosingRisk) {
+            if (personal || team !== roulette.turn?.team || riskOf(body.value) === null) return undefined;
           } else {
             const task = currentTask(content, roulette);
             const teams = activeTeams(roulette.order, normalizeBoard(fresh.leaderboard));
@@ -1915,6 +1924,7 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
           on conflict (session_id, step, pid) do update set uid = excluded.uid, value = excluded.value, submitted_at = excluded.submitted_at,
             source = excluded.source, hardware_event_id = null, hardware_binding_id = null, buzz_author = excluded.buzz_author
             where answers.submitted_at < ${staleBefore}
+              or (${fresh.mechanic === "roulette" && riskOf(body.value) === null} and answers.value ? 'rouletteRisk')
           returning step, pid, uid, value, submitted_at, source, buzz_author`;
         return r;
       });

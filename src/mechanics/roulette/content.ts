@@ -11,11 +11,11 @@ export const RARITIES: readonly Rarity[] = ["common", "rare", "legendary"];
 export type TaskKind = "task" | "choice" | "open" | "order" | "pictures" | "speed" | "number" | "buzz" | "dance" | "karaoke" | "battle" | "bonus";
 export const TASK_KINDS: readonly TaskKind[] = ["task", "choice", "open", "order", "pictures", "speed", "number", "buzz", "dance", "karaoke", "battle", "bonus"];
 
-/** Эффекты бонусов (п. 3.6). В первой версии в игре работает только «extraSpin» (Р-33). */
+/** Эффекты бонусов (п. 3.6). */
 export type BonusEffect = "extraSpin" | "doubleNext" | "doubleOrNothing" | "chooseTheme" | "freePass";
 export const BONUS_EFFECTS: readonly BonusEffect[] = ["extraSpin", "doubleNext", "doubleOrNothing", "chooseTheme", "freePass"];
 /** Эффекты, которые уже можно ставить в игру (остальные — этап 7). */
-export const READY_EFFECTS: ReadonlySet<BonusEffect> = new Set<BonusEffect>(["extraSpin"]);
+export const READY_EFFECTS: ReadonlySet<BonusEffect> = new Set(BONUS_EFFECTS);
 
 export type SkinId = "royal" | "olympus" | "neon" | "noir";
 export const SKINS: readonly SkinId[] = ["royal", "olympus", "neon", "noir"];

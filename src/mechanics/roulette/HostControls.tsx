@@ -8,12 +8,13 @@ import { resultKey } from "../../core/session";
 import { clock } from "../../data";
 import type { Answer, Session, SessionChange } from "../../data/types";
 import type { HostControlsProps } from "../types";
-import { availableTasks, catalogThemes, MAX_TEAMS, RARITY_TITLES, themeById, type RouletteContent, type RouletteTask } from "./content";
+import { spinThemeOf, themeOptions } from "./bonuses";
+import { availableTasks, catalogThemes, EFFECT_TITLES, MAX_TEAMS, RARITY_TITLES, themeById, type RouletteContent, type RouletteTask } from "./content";
 import { backToThemes, effectiveChoices, hostChoose, hostSetAdded, isReady, onThemes, openThemes, parseRouletteResult, planWheel, rouletteAction, syncThemes, teamCandidates, themesNeeded, themesStatus } from "./logic";
 import { answerSeed, randomSeed } from "./spin";
 import {
   acceptOpenAnswer, adjustTurnScore, autoJudge, backTurn, battlePair, battleUsesVote, chooseRandomOpponent, closeBattle, currentTask, judgeTurn,
-  nextTurn, openSpunTask, pauseTurnTask, replaceTurnTask, resumeTurnTask, setBattleOpponent, spinAnswer, startSpin, startTurnTask,
+  needsRiskChoice, nextTurn, openSpunTask, pauseTurnTask, replaceTurnTask, resolveRisk, resumeTurnTask, riskAnswer, setBattleOpponent, spinAnswer, startSpin, startTurnTask,
   updateTaskBuzz, type TaskDecision,
 } from "./turn";
 import { activeTeams, automaticTask, validTaskAnswers } from "./tasks";
@@ -200,9 +201,17 @@ export function RouletteHostControls({ session, content, answers, participants, 
   const teams = activeTeams(r.order, session.leaderboard);
   const valid = liveTask ? validTaskAnswers(liveTask, r, session.state, teams, answers, participants) : [];
   const taskSync = isPlaying && r.mode === "task" && session.state.stage === "question" && liveTask;
-  const syncId = taskSync ? valid.map((a) => `${a.id}:${a.submittedAt}`).join("|") + "/" + resultKey(session.state.result) + "/" + session.state.answered : "";
+  const risk = r.choosingRisk ? riskAnswer(session, r, answers) : null;
+  const syncId = taskSync ? valid.map((a) => `${a.id}:${a.submittedAt}`).join("|") + "/" + resultKey(session.state.result) + "/" + session.state.answered + "/" + risk : "";
   useEffect(() => {
     if (!syncId || !liveTask || busy || rehearsal) return;
+    if (r.choosingRisk) {
+      if (risk !== null && opponentAttempt.current !== syncId) {
+        opponentAttempt.current = syncId;
+        void withAnswers(resolveRisk);
+      }
+      return;
+    }
     if (r.choosingOpponent && valid.length > 0) {
       if (opponentAttempt.current === syncId) return;
       opponentAttempt.current = syncId;
@@ -245,7 +254,7 @@ export function RouletteHostControls({ session, content, answers, participants, 
       const expectedStep = session.state.step;
       const seed = answerSeed(turned);
       const buttonLabel = turned.source === "bluetooth" || turned.source === "usb" ? turned.buzzAuthor : undefined;
-      void run(() => latest.current.state.step === expectedStep ? startSpin(latest.current, content, seed, buttonLabel) : null);
+      void run(() => latest.current.state.step === expectedStep ? startSpin(latest.current, content, seed, buttonLabel, spinThemeOf(turned.value)) : null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ключ привязан к действию и шагу
   }, [autoKey, busy]);
@@ -425,7 +434,11 @@ export function RouletteHostControls({ session, content, answers, participants, 
   const turnStep = session.state.step;
   const pendingTask = r.mode === "task" && session.state.stage === "ready" && !r.pause;
   const waitingForSpin = r.mode === "spin";
-  const runningTask = r.mode === "task" && session.state.stage === "question";
+  const runningTask = r.mode === "task" && session.state.stage === "question" && !r.choosingRisk;
+  const riskPending = task && needsRiskChoice(r, task);
+  const bonusThemes = themeOptions(r);
+  const ownBonuses = [...new Set(r.effects.filter((effect) => effect.team === r.turn?.team && effect.status === "active")
+    .map((effect) => EFFECT_TITLES[effect.kind]))];
   const rated = task && (task.kind === "dance" || task.kind === "karaoke") && task.rate === "captains";
   const automatic = task && (automaticTask(task) || rated);
   const pair = task?.kind === "battle" ? battlePair(session, r) : null;
@@ -441,9 +454,9 @@ export function RouletteHostControls({ session, content, answers, participants, 
     run(() => latest.current.state.step === turnStep ? make(latest.current) : null);
   const goBack = () => void run(() => latest.current.state.step === turnStep
     ? (backToThemes(latest.current, latestParticipants.current) ?? backTurn(latest.current))?.change ?? null : null, back?.clearAnswers);
-  const rotateForTeam = () => {
+  const rotateForTeam = (themeId?: string) => {
     const seed = randomSeed();
-    void atCurrentStep((current) => startSpin(current, content, seed));
+    void atCurrentStep((current) => startSpin(current, content, seed, undefined, themeId));
   };
   const replaceTask = () => {
     const seed = randomSeed();
@@ -471,13 +484,16 @@ export function RouletteHostControls({ session, content, answers, participants, 
           <>
             <h2>{task.title}</h2>
             <p>{task.text}</p>
-            <p className="muted">{RARITY_TITLES[task.rarity]} · {task.points} очков</p>
+            <p className="muted">{RARITY_TITLES[task.rarity]} · {task.kind === "bonus" ? EFFECT_TITLES[task.effect] : task.points + " очков"}</p>
             {task.alt && <p>Замена: {task.alt}</p>}
             {task.note && <p>Заметка ведущему: {task.note}</p>}
             {answer && <p>Ответ: {answer}</p>}
           </>
         )}
         {r.mode === "spinning" && <p role="status">Колесо крутится…</p>}
+        {ownBonuses.length > 0 && <p>Бонусы команды · {ownBonuses.join(", ")}</p>}
+        {r.choosingRisk && <p role="status">Капитан решает, играть ли «Всё или ничего».</p>}
+        {r.mode === "task" && r.risk === true && <p>Команда играет «Всё или ничего».</p>}
         {pair && <p>Батл: {name(pair[0])} и {name(pair[1])}</p>}
         {r.battleTally && r.mode === "task" && <p role="status">Ничья. Выберите победителя или поделите очки.</p>}
         {task?.kind === "buzz" && r.mode === "task" && r.buzz?.current &&
@@ -490,30 +506,48 @@ export function RouletteHostControls({ session, content, answers, participants, 
         {r.mode === "judged" && r.judged?.decision !== "removed" && <ScoreEditor teams={teams} scores={scoreByTeam} name={name} busy={busy}
           onSave={(team, points) => void atCurrentStep((current) => adjustTurnScore(current, team, points))} />}
 
+        {r.effects.length > 0 && (
+          <details>
+            <summary>Журнал бонусов</summary>
+            <ul>{r.effects.slice(-12).reverse().map((effect) => <li key={effect.id}>
+              Ход {effect.id} · {name(effect.team)} · {EFFECT_TITLES[effect.kind]} · {
+                effect.status === "active" ? "активен" : effect.status === "consumed" ? "использован" : "отменён"
+              }
+            </li>)}</ul>
+          </details>
+        )}
         {decision && <p role="status">{decision === "accepted" ? "Засчитано" : decision === "rejected" ? "Не засчитано" : "Ход пропущен"}</p>}
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">
         {waitingForSpin && !removed && (
-          <button type="button" className="btn btn--block host-quiz__primary" disabled={busy || Boolean(turned)} onClick={rotateForTeam}>
-            Крутить за команду
-          </button>
+          <>
+            {bonusThemes.map((id) => <button key={id} type="button" className="btn btn--secondary btn--block"
+              disabled={busy || Boolean(turned)} onClick={() => rotateForTeam(id)}>
+              Крутить на «{themeById(content, id)?.name}» за команду
+            </button>)}
+            <button type="button" className="btn btn--block host-quiz__primary" disabled={busy || Boolean(turned)} onClick={() => rotateForTeam()}>
+              {bonusThemes.length ? "Случайная тема за команду" : "Крутить за команду"}
+            </button>
+          </>
         )}
         {r.mode === "spinning" && !removed && (
           <button type="button" className="btn btn--block host-quiz__primary" disabled={busy} onClick={() => void atCurrentStep(openSpunTask)}>
             Открыть задание
           </button>
         )}
-        {pendingTask && task && !removed && (!battle || pair) && !r.battleTally && (
+        {pendingTask && task && !removed && (riskPending || !battle || pair) && !r.battleTally && (
           <>
             <button type="button" className="btn btn--block host-quiz__primary" disabled={busy} onClick={() => void atCurrentStep((current) => startTurnTask(current, content))}>
-              Старт
+              {riskPending ? "Предложить капитану риск" : "Старт"}
             </button>
           </>
         )}
+        {r.choosingRisk && !removed && <button type="button" className="btn btn--secondary" disabled={busy}
+          onClick={() => void withAnswers((current, fresh) => resolveRisk(current, fresh, true))}>Продолжить без риска</button>}
         {pendingTask && task && !removed && canReplace &&
           <button type="button" className="btn btn--secondary" disabled={busy} onClick={replaceTask}>Заменить задание</button>}
-        {canChooseOpponent && (
+        {canChooseOpponent && !riskPending && (
           <>
             {task?.opponent === "captain" && !r.choosingOpponent && pendingTask &&
               <button type="button" className="btn" disabled={busy} onClick={() => void atCurrentStep((current) => setBattleOpponent(current, content, null))}>Капитан выбирает соперника</button>}

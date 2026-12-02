@@ -31,6 +31,7 @@ import {
 } from "../../src/core/teamFormation";
 import * as permissions from "../../src/data/permissions";
 import type { SessionPhase, StepStage, TeamFormation, TeamLobbyPublic, TeamLobbySnapshot } from "../../src/data/types";
+import { cancelStoredEffects } from "../../src/mechanics/roulette/bonuses";
 import type { Identity } from "./auth";
 import { PARTICIPANT_COLUMNS, participantOf, type ParticipantRow } from "./participantRows";
 
@@ -39,6 +40,7 @@ export interface LobbySessionRow {
   id: string;
   host_id: string;
   play_mode: string;
+  mechanic?: string | null;
   state: unknown;
   team_formation?: unknown;
 }
@@ -135,8 +137,8 @@ export function createTeamLobby(deps: TeamLobbyDeps) {
 
   async function freshSession(tx: TransactionSql, sessionId: string, write: boolean): Promise<LobbySessionRow> {
     const rows = write
-      ? await tx<LobbySessionRow[]>`select id, host_id, play_mode, state, team_formation from sessions where id = ${sessionId} for update`
-      : await tx<LobbySessionRow[]>`select id, host_id, play_mode, state, team_formation from sessions where id = ${sessionId} for share`;
+      ? await tx<LobbySessionRow[]>`select id, host_id, play_mode, mechanic, state, team_formation from sessions where id = ${sessionId} for update`
+      : await tx<LobbySessionRow[]>`select id, host_id, play_mode, mechanic, state, team_formation from sessions where id = ${sessionId} for share`;
     const row = rows[0];
     if (!row) throw new LobbyError(404, "not-found");
     return row;
@@ -178,11 +180,16 @@ export function createTeamLobby(deps: TeamLobbyDeps) {
   }
 
   /** Очередь игр и табло не должны видеть расформированную команду. Ручные строки в список id не входят. */
-  async function removeBoardTeams(tx: TransactionSql, sessionId: string, teamIds: string[], out: Changes) {
+  async function removeBoardTeams(tx: TransactionSql, session: LobbySessionRow, teamIds: string[], out: Changes) {
     if (teamIds.length === 0) return;
+    const state = session.state;
+    const cancelled = session.mechanic === "roulette" && state && typeof state === "object" && "result" in state
+      ? cancelStoredEffects(state.result, (team) => teamIds.includes(team)) : null;
     const result = await tx`
-      update sessions set leaderboard = leaderboard - ${teamIds}::text[], version = version + 1, updated_at = now()
-      where id = ${sessionId} and leaderboard ?| ${teamIds}::text[]`;
+      update sessions set leaderboard = leaderboard - ${teamIds}::text[],
+        state = ${cancelled ? tx`jsonb_set(state, '{result}', ${tx.json(cancelled as never)})` : tx`state`},
+        version = version + 1, updated_at = now()
+      where id = ${session.id} and (leaderboard ?| ${teamIds}::text[] or ${cancelled !== null})`;
     if (result.count > 0) out.session = true;
   }
 
@@ -626,7 +633,7 @@ export function createTeamLobby(deps: TeamLobbyDeps) {
           const teamIds = teams.map((t) => t.id);
           if (teamIds.length > 0) {
             await ctx.tx`delete from participants where session_id = ${ctx.session.id} and kind = 'team'`;
-            await removeBoardTeams(ctx.tx, ctx.session.id, teamIds, ctx.out);
+            await removeBoardTeams(ctx.tx, ctx.session, teamIds, ctx.out);
           }
           ctx.out.removed.push(...teamIds);
           ctx.out.changed.push(...(await setTeam(ctx.tx, ctx.session.id, players.filter((p) => p.team_id !== null).map((p) => p.id), null)));
@@ -967,7 +974,7 @@ export function createTeamLobby(deps: TeamLobbyDeps) {
         }
         if (target.kind === "team") {
           out.changed.push(...(await setTeam(tx, sessionId, crew.members(pid).map((m) => m.id), null)));
-          await removeBoardTeams(tx, sessionId, [pid], out);
+          await removeBoardTeams(tx, session, [pid], out);
         } else {
           await leaveTeam(tx, sessionId, rows, target, deps.phaseOf(session.state), now(), out);
         }

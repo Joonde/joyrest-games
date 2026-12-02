@@ -34,7 +34,7 @@ export function canHardwareBuzz(mechanic: string | null, snapshot: unknown, stat
   if (mechanic === "quiz") return quizBuzzStep(snapshot, state.step);
   if (mechanic === "roulette") {
     if (result.mode === "spin") return record(result.turn).team === participantId;
-    if (result.mode !== "task" || !Array.isArray(result.order) || !result.order.includes(participantId)) return false;
+    if (result.mode !== "task" || result.choosingRisk === true || !Array.isArray(result.order) || !result.order.includes(participantId)) return false;
     const spin = record(result.spin);
     const themes = record(record(snapshot).content).themes;
     const theme = Array.isArray(themes) ? themes.map(record).find((item) => item.id === spin.themeId) : undefined;

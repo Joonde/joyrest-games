@@ -8,6 +8,7 @@ import { answersMark, resultKey } from "../../core/session";
 import type { Answer, Participant, Session, SessionChange } from "../../data/types";
 import type { ScoreDelta, Step } from "../types";
 import { catalogThemes, LIMITS, MAX_TEAMS, MIN_TEAMS, RARITIES, type Rarity, type RouletteContent } from "./content";
+import { parseEffects, type TeamEffect } from "./bonuses";
 import type { Fallback } from "./spin";
 
 export type RouletteMode = "themes" | "spin" | "spinning" | "task" | "judged";
@@ -73,6 +74,9 @@ export interface RouletteResult {
   log: LogEntry[];
   turn: TurnInfo | null;
   spin: SpinRecord | null;
+  effects: TeamEffect[];
+  choosingRisk?: boolean;
+  risk?: boolean | null;
   /** Редкость прошлого задания каждой команды (Р-17 п. 4). */
   lastRarity: Record<string, Rarity>;
   pause?: { at: number; leftMs: number } | null;
@@ -83,7 +87,7 @@ export interface RouletteResult {
   battleTally?: Record<string, number> | null;
   buzz?: BuzzState | null;
   judged?: { decision: "accepted" | "rejected" | "skipped" | "removed"; earned: number; extra: boolean;
-    scores?: Record<string, number>; votes?: Record<string, number> } | null;
+    scores?: Record<string, number>; votes?: Record<string, number>; usedEffects?: number[] } | null;
   /** Снимок для «Назад» без постоянных частей (Р-41). */
   before: Record<string, unknown> | null;
 }
@@ -180,6 +184,9 @@ export function parseRouletteResult(raw: unknown): RouletteResult {
     log: parseLog(d.log),
     turn: parseTurn(d.turn),
     spin: parseSpin(d.spin),
+    effects: parseEffects(d.effects),
+    choosingRisk: d.choosingRisk === true,
+    risk: typeof d.risk === "boolean" ? d.risk : null,
     lastRarity,
     pause: typeof paused.at === "number" && typeof paused.leftMs === "number" && paused.leftMs > 0
       ? { at: paused.at, leftMs: paused.leftMs } : null,
@@ -197,7 +204,9 @@ export function parseRouletteResult(raw: unknown): RouletteResult {
     judged: decision === "accepted" || decision === "rejected" || decision === "skipped" || decision === "removed"
       ? { decision, earned: Math.max(0, num(judged.earned, 0)), extra: judged.extra === true,
         ...(judged.scores == null ? {} : { scores: numbers(judged.scores) }),
-        ...(judged.votes == null ? {} : { votes: numbers(judged.votes) }) } : null,
+        ...(judged.votes == null ? {} : { votes: numbers(judged.votes) }),
+        ...(Array.isArray(judged.usedEffects) ? { usedEffects: judged.usedEffects.filter(
+          (id): id is number => Number.isSafeInteger(id) && id > 0).slice(0, LIMITS.maxRounds * MAX_TEAMS * 2) } : {}) } : null,
     before: Object.keys(before).length > 0 ? before : null,
   };
 }

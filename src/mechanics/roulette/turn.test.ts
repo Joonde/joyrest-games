@@ -3,12 +3,13 @@ import { canHardwareBuzz } from "../../core/hardware";
 import { applyChange, meetsExpect, secondsLeft, startState } from "../../core/session";
 import type { Answer, Participant, Session, SessionChange } from "../../data/types";
 import { runPreview } from "../preview";
-import { parseRoulette } from "./content";
+import { parseRoulette, type BonusEffect } from "./content";
+import type { TeamEffect } from "./bonuses";
 import { rouletteTakesAudio, taskAudioOf } from "./audio";
 import { DEMO_ROULETTE } from "./demo";
 import { parseRouletteResult } from "./logic";
 import { roulettePreview } from "./preview";
-import { backTurn, currentTask, judgeTurn, nextTurn, openSpunTask, pauseTurnTask, replaceTurnTask, resumeTurnTask, spinAnswer, startSpin, startTurnTask } from "./turn";
+import { acceptOpenAnswer, autoJudge, backTurn, currentTask, judgeTurn, nextTurn, openSpunTask, pauseTurnTask, replaceTurnTask, resolveRisk, resumeTurnTask, spinAnswer, startSpin, startTurnTask } from "./turn";
 
 const content = parseRoulette({ rounds: 1, themes: [{
   id: "music", name: "Музыка",
@@ -200,5 +201,140 @@ describe("рулетка: вращение и ход команды", () => {
     expect(judged.length).toBeGreaterThanOrEqual(DEMO_ROULETTE.rounds * 3);
     expect(parseRouletteResult(judged.at(-1)?.session.state.result).turn?.round).toBe(DEMO_ROULETTE.rounds);
     expect(preview.scenes.some(({ session }) => session.state.stage === "podium")).toBe(true);
+  });
+});
+
+function bonus(id: number, kind: BonusEffect, team = "a"): TeamEffect {
+  return { id, kind, team, status: "active" };
+}
+
+function withEffects(session: Session, effects: TeamEffect[]): Session {
+  const turn = parseRouletteResult(session.state.result).turn!;
+  return { ...session, state: { ...session.state, result: {
+    ...session.state.result, turn: { ...turn, n: 9 }, effects,
+  } } };
+}
+
+describe("рулетка: бонусы команды", () => {
+  it("выдаёт один бонус после зачёта, а «Назад» убирает его до следующего итога", () => {
+    const task = showTask();
+    const game = { ...content, themes: content.themes.map((theme) => ({
+      ...theme, tasks: theme.tasks.map((item) => ({ ...item, kind: "bonus" as const, effect: "extraSpin" as const })),
+    })) };
+    const run = apply(task, startTurnTask(task, game), 10_000);
+    const judged = apply(run, judgeTurn(run, game, "accepted", []), 11_000);
+    expect(parseRouletteResult(judged.state.result).effects).toEqual([bonus(1, "extraSpin")]);
+    expect(judgeTurn(judged, game, "accepted", [])).toBeNull();
+    const extra = apply(judged, nextTurn(judged, game, []), 11_200);
+    expect(parseRouletteResult(extra.state.result)).toMatchObject({
+      turn: { team: "a", round: 1, extra: true }, effects: [{ status: "consumed" }],
+    });
+    const firstBack = apply(extra, backTurn(extra)?.change, 11_300);
+    expect(parseRouletteResult(firstBack.state.result).effects).toEqual([bonus(1, "extraSpin")]);
+    const secondBack = apply(firstBack, backTurn(firstBack)?.change, 11_400);
+    expect(parseRouletteResult(secondBack.state.result).effects).toEqual([]);
+    const again = apply(secondBack, judgeTurn(secondBack, game, "accepted", []), 11_500);
+    expect(parseRouletteResult(again.state.result).effects).toEqual([bonus(1, "extraSpin")]);
+  });
+
+  it("Пропуск расходуется за фактический штраф, возвращается назад и сохраняется для безопасного задания", () => {
+    const shown = withEffects(showTask(), [bonus(2, "freePass")]);
+    const play = apply(shown, startTurnTask(shown, content), 10_000);
+    const withPenalty = { ...content, refusePenalty: 20 };
+    const skipped = apply(play, judgeTurn(play, withPenalty, "skipped", []), 11_000);
+    expect(skipped.leaderboard.a?.score).toBe(0);
+    expect(parseRouletteResult(skipped.state.result).effects[0]?.status).toBe("consumed");
+    const back = apply(skipped, backTurn(skipped)?.change, 11_200);
+    expect(parseRouletteResult(back.state.result).effects[0]?.status).toBe("active");
+    const safe = { ...withPenalty, themes: withPenalty.themes.map((theme) => ({
+      ...theme, tasks: theme.tasks.map((item) => ({ ...item, alt: "Безопасная замена" })),
+    })) };
+    const safeSkip = apply(back, judgeTurn(back, safe, "skipped", []), 11_500);
+    expect(parseRouletteResult(safeSkip.state.result).effects[0]?.status).toBe("active");
+  });
+
+  it("риск принимает выбор капитана и начисляет не больше ×4, а «Назад» возвращает фактическое списание", () => {
+    const shown = withEffects(showTask(), [bonus(2, "doubleNext"), bonus(3, "doubleOrNothing")]);
+    shown.leaderboard.a!.score = 130;
+    const choosing = apply(shown, startTurnTask(shown, content), 10_000);
+    expect(choosing.state).toMatchObject({ stage: "question", timeLimit: null, result: { choosingRisk: true } });
+    expect(judgeTurn(choosing, content, "accepted", [])).toBeNull();
+    expect(resolveRisk(choosing, [answer("b", { rouletteRisk: true }, 10_001, 2)])).toBeNull();
+    expect(resolveRisk(choosing, [answer("a", { rouletteRisk: true }, 9999, 2)])).toBeNull();
+    const choice = [answer("a", { rouletteRisk: true }, 10_001, 2)];
+    const decided = apply(choosing, resolveRisk(choosing, choice), 10_100);
+    const play = apply(decided, startTurnTask(decided, content), 10_200);
+    const failed = apply(play, judgeTurn(play, content, "rejected", choice), 11_000);
+    expect(failed.leaderboard.a?.score).toBe(0);
+    expect(parseRouletteResult(failed.state.result).judged?.scores).toEqual({ a: -130 });
+    expect(parseRouletteResult(failed.state.result).effects.map((effect) => effect.status)).toEqual(["consumed", "consumed"]);
+    const recovered = apply(failed, backTurn(failed)?.change, 11_100);
+    expect(recovered.leaderboard.a?.score).toBe(130);
+    expect(recovered.state.startedAt).toBe(10_200);
+    expect(parseRouletteResult(recovered.state.result).risk).toBe(true);
+    const passed = apply(recovered, judgeTurn(recovered, content, "accepted", choice), 11_200);
+    expect(passed.leaderboard.a?.score).toBe(330);
+    const declined = apply(choosing, resolveRisk(choosing, [], true), 10_100);
+    const ordinary = apply(declined, startTurnTask(declined, content), 10_200);
+    expect(judgeTurn(ordinary, content, "accepted", [])?.addScore).toEqual({ a: 100 });
+  });
+
+  it("удваивает свои очки до округления, оставляет бонусы других команд до их хода", () => {
+    const shown = withEffects(showTask(), [bonus(2, "doubleNext"), bonus(3, "doubleNext", "b")]);
+    const game = { ...content, themes: content.themes.map((theme) => ({
+      ...theme, tasks: theme.tasks.map((item) => ({ ...item, kind: "number" as const, points: 15, numberAnswer: 2, scoring: "places" as const })),
+    })) };
+    const run = apply(shown, startTurnTask(shown, game), 10_000);
+    const guesses = [answer("a", { guess: 2 }, 10_100, 2), answer("b", { guess: 3 }, 10_100, 2)];
+    const result = apply(run, autoJudge(run, game, guesses), 11_000);
+    expect(parseRouletteResult(result.state.result).judged?.scores).toEqual({ a: 45, b: 9 });
+    expect(parseRouletteResult(result.state.result).effects.map((effect) => effect.status)).toEqual(["consumed", "active"]);
+  });
+
+  it("пересчитывает риск при зачёте похожего открытого ответа и полностью отменяет новый итог", () => {
+    const shown = withEffects(showTask(), [bonus(2, "doubleOrNothing")]);
+    shown.leaderboard.a!.score = 30;
+    const game = { ...content, themes: content.themes.map((theme) => ({
+      ...theme, tasks: theme.tasks.map((item) => ({ ...item, kind: "open" as const, answers: ["океан"] })),
+    })) };
+    const choosing = apply(shown, startTurnTask(shown, game), 10_000);
+    const chosen = apply(choosing, resolveRisk(choosing, [answer("a", { rouletteRisk: true }, 10_100, 2)]), 10_200);
+    const run = apply(chosen, startTurnTask(chosen, game), 10_300);
+    const answers = [answer("a", "море", 10_400, 2)];
+    const judged = apply(run, autoJudge(run, game, answers), 11_000);
+    expect(judged.leaderboard.a?.score).toBe(0);
+    const corrected = apply(judged, acceptOpenAnswer(judged, game, answers), 11_100);
+    expect(corrected.leaderboard.a?.score).toBe(130);
+    const back = apply(corrected, backTurn(corrected)?.change, 11_300);
+    expect(back.leaderboard.a?.score).toBe(30);
+    expect(parseRouletteResult(back.state.result).effects[0]?.status).toBe("active");
+  });
+
+  it("допускает только сохранённую тему команды и списывает выбор при вращении", () => {
+    const ready = withEffects(readyForSpin(), [bonus(2, "chooseTheme")]);
+    ready.state.result = {
+      ...ready.state.result, sectors: ["music", "dance"],
+      choices: { a: { themes: ["dance"], by: "captain", at: 5 }, b: { themes: ["music"], by: "captain", at: 5 } },
+    };
+    const game = { ...content, themes: [...content.themes, { ...content.themes[0]!, id: "dance" }] };
+    expect(startSpin(ready, game, "запуск", undefined, "music")).toBeNull();
+    expect(spinAnswer(ready, [answer("a", { spin: true, themeId: "music" }, 1100)])).toBeUndefined();
+    const chosen = answer("a", { spin: true, themeId: "dance" }, 1100);
+    expect(spinAnswer(ready, [chosen])).toEqual(chosen);
+    const spun = apply(ready, startSpin(ready, game, "запуск", undefined, "dance"), 1200);
+    expect(parseRouletteResult(spun.state.result)).toMatchObject({
+      spin: { themeId: "dance" }, effects: [{ status: "consumed" }],
+    });
+  });
+
+  it("отменяет неиспользованные бонусы удалённой команды и на награждении", () => {
+    const shown = withEffects(showTask(), [bonus(2, "chooseTheme"), bonus(3, "freePass", "b")]);
+    const run = apply(shown, startTurnTask(shown, content), 10_000);
+    delete run.leaderboard.a;
+    const removed = apply(run, judgeTurn(run, content, "removed", []), 11_000);
+    expect(parseRouletteResult(removed.state.result).effects[0]?.status).toBe("cancelled");
+    const podium = apply(removed, nextTurn(removed, content, []), 11_100);
+    expect(podium.state.stage).toBe("podium");
+    expect(parseRouletteResult(podium.state.result).effects.map((effect) => effect.status)).toEqual(["cancelled", "cancelled"]);
   });
 });

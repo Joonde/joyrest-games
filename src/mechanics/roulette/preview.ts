@@ -1,11 +1,12 @@
 import type { PreviewContext, PreviewDriver, PreviewMove } from "../preview";
+import { spinThemeOf, themeOptions } from "./bonuses";
 import { catalogThemes, type RouletteContent, type RouletteTask } from "./content";
 import { openThemes, parseRouletteResult, planWheel, rouletteAction, syncThemes, themesNeeded, type RouletteResult } from "./logic";
 import { answerSeed } from "./spin";
 import { activeTeams, automaticTask, multipleChoice, taskAnswerSlot, type TaskAnswer } from "./tasks";
 import {
   autoJudge, battlePair, battleUsesVote, chooseRandomOpponent, closeBattle, currentTask, judgeTurn, nextTurn, openSpunTask,
-  setBattleOpponent, spinAnswer, startSpin, startTurnTask, updateTaskBuzz,
+  needsRiskChoice, resolveRisk, setBattleOpponent, spinAnswer, startSpin, startTurnTask, updateTaskBuzz,
 } from "./turn";
 
 function sampleAnswer(task: RouletteTask, r: RouletteResult): TaskAnswer | null {
@@ -28,6 +29,12 @@ function sampleAnswer(task: RouletteTask, r: RouletteResult): TaskAnswer | null 
 function previewTask({ session, content, participants, answers }: PreviewContext<RouletteContent>, r: RouletteResult, task: RouletteTask): PreviewMove {
   const started = session.state.stage === "question";
   const pair = battlePair(session, r);
+  if (r.choosingRisk) {
+    const change = resolveRisk(session, answers);
+    return change ? { label: "Пульт: выбор риска принят", change }
+      : { label: "Капитан выбирает «Всё или ничего»", answers: [{ pid: r.turn!.team, value: { rouletteRisk: true } }] };
+  }
+  if (!started && needsRiskChoice(r, task)) return { label: "Пульт: предлагает риск", change: startTurnTask(session, content) };
   if (!started && task.kind === "battle" && !pair) {
     const opponent = chooseRandomOpponent(session, r.spin?.id ?? String(session.state.step));
     return { label: "Выбран соперник", change: opponent ? setBattleOpponent(session, content, opponent) : judgeTurn(session, content, "skipped", answers) };
@@ -35,7 +42,7 @@ function previewTask({ session, content, participants, answers }: PreviewContext
   if (!started && !r.battleTally) return { label: "Пульт: «Старт»", change: startTurnTask(session, content) };
   const order = activeTeams(r.order, session.leaderboard);
   const example = sampleAnswer(task, r);
-  if (started && answers.length === 0 && example !== null) {
+  if (started && answers.every((answer) => (answer.submittedAt ?? 0) < (session.state.startedAt ?? 0)) && example !== null) {
     const sample = participants.flatMap((p) => {
       const team = p.kind === "team" ? p.id : p.teamId;
       if (!team) return [];
@@ -83,9 +90,11 @@ export const roulettePreview: PreviewDriver<RouletteContent> = (ctx) => {
       const r = parseRouletteResult(session.state.result);
       if (!r.turn) return null;
       const answer = spinAnswer(session, answers);
+      const themeId = themeOptions(r)[0];
       return answer
-        ? { label: "Экран: колесо крутится", change: startSpin(session, content, answerSeed(answer)) }
-        : { label: "Капитан «" + name(r.turn.team) + "» запускает колесо", answers: [{ pid: r.turn.team, value: { spin: true } }] };
+        ? { label: "Экран: колесо крутится", change: startSpin(session, content, answerSeed(answer), undefined, spinThemeOf(answer.value)) }
+        : { label: "Капитан «" + name(r.turn.team) + "» запускает колесо",
+          answers: [{ pid: r.turn.team, value: themeId ? { spin: true, themeId } : { spin: true } }] };
     }
     default: {
       if (session.state.stage === "podium") return null;

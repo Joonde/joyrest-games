@@ -106,8 +106,9 @@ describe("рулетка: проверка перед запуском (п. 7)",
     expect(one({ kind: "number", numberAnswer: 0 })).toEqual([]);
     expect(paths(one({ kind: "pictures", pictures: [{ imageId: "i1", answers: ["a"] }] }))).toEqual(["themes/c/tasks/x/pictures"]);
     expect(paths(one({ kind: "pictures", pictures: [{ imageId: "i1", answers: ["a"] }, { answers: [] }] }))).toEqual(["themes/c/tasks/x/pictures/1/image", "themes/c/tasks/x/pictures/1/answers"]);
-    expect(paths(one({ kind: "bonus", effect: "doubleNext" }))).toEqual(["themes/c/tasks/x/effect"]);
-    expect(one({ kind: "bonus", effect: "extraSpin" })).toEqual([]);
+    for (const effect of ["extraSpin", "doubleNext", "doubleOrNothing", "chooseTheme", "freePass"]) {
+      expect(one({ kind: "bonus", effect })).toEqual([]);
+    }
     expect(paths(one({ video: { source: "link", url: "https://example.com/x" } }))).toEqual(["themes/c/tasks/x/video"]);
     expect(one({ video: { source: "link", url: "https://youtu.be/dQw4w9WgXcQ" } })).toEqual([]);
     expect(paths(one({ clip: { trackId: "t1", length: 5, fadeIn: 5, fadeOut: 3 } }))).toEqual(["themes/c/tasks/x/clip"]);

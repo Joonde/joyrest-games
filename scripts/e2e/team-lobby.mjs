@@ -583,7 +583,7 @@ async function matrixScenario(host) {
 async function rouletteTurnScenario(host) {
   const setup = await newPage("Шаблон рулетки", PHONE, host.token);
   await setup.goto(`${BASE}/studio/new?preview=roulette`);
-  await setup.getByRole("heading", { name: "Шаблон для проверки" }).waitFor({ timeout: WAIT });
+  await setup.getByRole("heading", { name: /^(Шаблон для проверки|Готовый шаблон)$/ }).waitFor({ timeout: WAIT });
   await setup.getByLabel("Название", { exact: true }).fill("Рулетка · проверка " + randomUUID().slice(0, 8));
   await setup.getByRole("button", { name: "Создать игру", exact: true }).click();
   await setup.waitForURL(/\/studio\/games\/[^/?#]+$/, { timeout: WAIT });
@@ -847,6 +847,123 @@ async function rouletteStage3Scenario(host) {
 
 // ---------------------------------------------------------------- запуск
 
+async function rouletteBonusScenario(host) {
+  const demo = DEMO.content ?? DEMO;
+  const task = { kind: "open", id: "answer", title: "Точное слово", text: "Напишите слово", answers: ["океан"],
+    rarity: "common", active: true, points: 50, seconds: 40, clip: { confetti: true } };
+  const makeTheme = (id, name, tasks = [task]) => ({ id, name, active: true, tasks });
+  const content = { ...demo, rounds: 3, spinSeconds: 2, intro: false, themes: [
+    makeTheme("choice", "Тема Искр"), makeTheme("other", "Тема Комет"),
+    makeTheme("bonus", "Бонусная тема", [
+      { ...task, id: "theme-bonus", kind: "bonus", effect: "chooseTheme", title: "Подарок команды" },
+    ]),
+  ] };
+  const s = await createSession(host, "Рулетка — бонусы команды", { mode: "self", teamCount: 2, maxMembers: 3 }, "teams", "roulette", content);
+  const { pult, screen } = await openHall(host, s, "бонусы");
+  const [captain, replacement, rival] = await phones("Бонус", 3, s.code);
+  await captain.createTeam("Искры");
+  await captain.waitState(/Вы капитан/, "капитан Искр");
+  await replacement.joinTeam("Искры");
+  await replacement.waitState(/Вы в команде/, "участник Искр");
+  await rival.createTeam("Кометы");
+  await rival.waitState(/Вы капитан/, "капитан Комет");
+  const roster = (await hostLobby(host, s)).teams;
+  const own = roster.find((item) => item.name.includes("Искры")).id;
+  const other = roster.find((item) => item.name.includes("Кометы")).id;
+  await pult.getByRole("button", { name: "Начать игру", exact: true }).last().click({ timeout: WAIT });
+  const clickHost = (name) => pult.locator(".host-quiz").getByRole("button", { name, exact: true }).click({ timeout: WAIT });
+  const phoneButton = (phone, name) => phone.page.locator(".fr-reply").getByRole("button", { name, exact: true });
+  const read = async () => (await api("GET", `/api/sessions/${s.id}`, host.cookie)).data;
+  const waitResult = (match, label) => until(async () => match((await read())?.state?.result), WAIT, label);
+  const setState = async (step, stage, fields, addScore) => {
+    const state = { phase: "playing", step, stage, startedAt: stage === "question" ? "server" : null,
+      timeLimit: null, answered: 0, revealed: false, result: {
+        order: [own, other], sectors: ["choice", "other", "bonus"],
+        choices: { [own]: { themes: ["choice"], at: 1 }, [other]: { themes: ["other"], at: 1 } }, ...fields,
+      } };
+    const made = await api("POST", `/api/sessions/${s.id}/apply`, host.cookie, { state, addScore });
+    if (made.status !== 200) throw new Error(`Проверочный ход не открылся: HTTP ${made.status}`);
+  };
+  const send = (phone, step, pid, value) => phone.page.evaluate(async ({ path, step, pid, value }) => {
+    const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-JoyRest": "1" },
+      body: JSON.stringify({ step, pid, value }) });
+    return (await res.json()).result;
+  }, { path: `/api/sessions/${s.id}/answers`, step, pid, value });
+
+  await setState(2, "ready", { mode: "task", turn: { n: 1, round: 1, team: own },
+    spin: { id: "bonus-1", themeId: "bonus", taskId: "theme-bonus", rarity: "common" } });
+  await clickHost("Старт");
+  await clickHost("Засчитать");
+  const oneTheme = (r) => r?.effects?.length === 1 && r.effects[0].kind === "chooseTheme" && r.effects[0].status === "active";
+  await waitResult(oneTheme, "команда получила бонус выбора темы");
+  await clickHost("Назад");
+  await waitResult((r) => r?.mode === "task" && r.effects?.length === 0, "Назад убрал выданный бонус");
+  await clickHost("Засчитать");
+  await waitResult(oneTheme, "повторный зачёт выдал единственный бонус");
+  const received = (await read()).state.result.effects;
+  await setState(5, "question", { mode: "spin", turn: { n: 3, round: 2, team: own }, effects: received });
+  const transfer = await api("POST", `/api/sessions/${s.id}/participants/${own}/captain`, host.cookie, { uid: replacement.uid });
+  if (transfer.status !== 200) throw new Error(`Не удалось передать роль капитана: HTTP ${transfer.status}`);
+  await phoneButton(replacement, "Тема Искр").waitFor({ timeout: WAIT });
+  check(await phoneButton(replacement, "Тема Комет").count() === 0, "бонус выбора перешёл новому капитану и даёт только темы команды");
+  check(await send(captain, 5, own, { spin: true, themeId: "choice" }) === "rejected", "старый капитан не может потратить бонус");
+  check(await send(replacement, 5, own, { spin: true, themeId: "other" }) === "rejected", "сервер отклоняет чужую тему");
+  for (const phone of [captain, replacement]) {
+    await phone.page.evaluate(() => {
+      window.spinVibrations = [];
+      Object.defineProperty(navigator, "vibrate", { configurable: true, value: (ms) => window.spinVibrations.push(ms) });
+    });
+  }
+  await phoneButton(replacement, "Тема Искр").click();
+  await waitResult((r) => r?.spin?.themeId === "choice" && r.effects?.[0]?.status === "consumed", "колесо остановилось на выбранной теме");
+  await screen.getByRole("heading", { name: "Точное слово", exact: true }).waitFor({ timeout: WAIT });
+  check(await replacement.page.evaluate(() => window.spinVibrations.join(",")) === "45" &&
+    await captain.page.evaluate(() => window.spinVibrations.length) === 0, "вибрация один раз и только у действующего капитана");
+
+  await setState(8, "ready", { mode: "task", turn: { n: 4, round: 2, team: own },
+    spin: { id: "risk-4", themeId: "choice", taskId: "answer", rarity: "common" },
+    effects: [{ id: 2, kind: "doubleOrNothing", team: own, status: "active" },
+      { id: 3, kind: "doubleNext", team: own, status: "active" }] }, { [own]: 30 });
+  await clickHost("Предложить капитану риск");
+  await phoneButton(replacement, "Рискнуть").waitFor({ timeout: WAIT });
+  check(await send(captain, 8, own, { rouletteRisk: true }) === "rejected", "риск подтверждает только действующий капитан");
+  check(await send(replacement, 8, own, "океан") === "rejected", "ответы закрыты во время выбора риска");
+  await phoneButton(replacement, "Рискнуть").click();
+  await waitResult((r) => r?.risk === true && !r.choosingRisk, "риск подтверждён телефоном");
+  await clickHost("Старт");
+  await replacement.page.locator(".fr-reply").getByRole("textbox").fill("море", { timeout: WAIT });
+  await phoneButton(replacement, "Ответить").click({ timeout: WAIT });
+  await replacement.page.getByText("Ответ принят", { exact: true }).waitFor({ timeout: WAIT });
+  await clickHost("Показать ответ");
+  await waitResult((r) => r?.judged?.scores?.[own] === -30, "списан фактический остаток, без ухода в минус");
+  await clickHost("Назад");
+  await waitResult((r) => r?.mode === "task" && r.risk === true && r.effects.every((effect) => effect.status === "active"), "Назад вернул бонусы");
+  check((await read()).leaderboard[own].score === 30, "Назад вернул 30 очков");
+  await clickHost("Показать ответ");
+  await waitResult((r) => r?.judged?.scores?.[own] === -30, "повторный итог списал 30 один раз");
+  await clickHost("Засчитать этот ответ");
+  await waitResult((r) => r?.judged?.scores?.[own] === 200, "ручной зачёт посчитан с множителем ×4");
+  check((await read()).leaderboard[own].score === 230, "ручной зачёт исправил счёт на разницу");
+  await screen.locator(".confetti__piece").first().waitFor({ state: "attached", timeout: WAIT });
+  await screen.emulateMedia({ reducedMotion: "reduce" });
+  await screen.locator(".confetti__piece").first().waitFor({ state: "detached", timeout: WAIT });
+  ok("зал показывает конфетти после зачёта без трека и выключает его при уменьшенном движении");
+  await noSideScroll(replacement.page, "рулетка с бонусом на телефоне");
+
+  await setState(9, "question", { mode: "spin", turn: { n: 5, round: 2, team: other },
+    effects: [{ id: 2, kind: "freePass", team: own, status: "active" },
+      { id: 3, kind: "doubleNext", team: other, status: "active" }] });
+  const removed = await api("DELETE", `/api/sessions/${s.id}/participants/${own}`, host.cookie);
+  if (removed.status !== 200) throw new Error(`Не удалось убрать команду: HTTP ${removed.status}`);
+  await waitResult((r) => r?.effects?.[0]?.status === "cancelled" && r.effects[1]?.status === "active",
+    "при удалении отменяются бонусы только этой команды");
+  const finished = await api("POST", `/api/sessions/${s.id}/phase`, host.cookie, { phase: "finished" });
+  if (finished.status !== 200) throw new Error(`Не удалось завершить рулетку: HTTP ${finished.status}`);
+  await waitResult((r) => r?.effects?.length === 2 && r.effects.every((effect) => effect.status === "cancelled"),
+    "после завершения игры бонусы сгорают");
+  ok("удаление команды и завершение игры отменяют её активные бонусы");
+}
+
 browser = await chromium.launch();
 let fatal = null;
 try {
@@ -871,7 +988,8 @@ try {
   }
   if (!host) throw new Error("ведущий не вошёл");
   const scenarios = CHECK === "roulette"
-    ? [["Рулетка — полный ход команды", rouletteTurnScenario], ["Рулетка — ответы и начисление", rouletteStage3Scenario]]
+    ? [["Рулетка — полный ход команды", rouletteTurnScenario], ["Рулетка — ответы и начисление", rouletteStage3Scenario],
+      ["Рулетка — бонусы команды", rouletteBonusScenario]]
     : CHECK === "matrix"
     ? [["Командные действия", interactionScenario], ["Лото", lottoScenario], ["Матрица механик", matrixScenario]]
     : CHECK === "interactions"
@@ -900,7 +1018,7 @@ say(`\nИтог: ${problems.length === 0 ? "✅ всё прошло" : `❌ пр
 writeFileSync(join(SHOTS, "report.json"), JSON.stringify({ base: BASE, phones: PHONES, at: new Date().toISOString(), ok: problems.length === 0, problems, report }, null, 2));
 if (process.env.GITHUB_ACTIONS === "true") {
   const title = CHECK === "roulette" ? "Рулетка судьбы" : "Командное лобби";
-  const scenario = CHECK === "roulette" ? "два круга и типы заданий" : CHECK === "full" ? `${PHONES} телефонов` : "действия и матрица";
+  const scenario = CHECK === "roulette" ? "два круга, типы заданий и бонусы" : CHECK === "full" ? `${PHONES} телефонов` : "действия и матрица";
   const text = [`${problems.length ? "❌" : "✅"} ${title} · ${scenario}`, ...problems.slice(0, 20).map((p) => `• ${p}`)].join("\n");
   console.log(`::${problems.length ? "error" : "notice"} title=${title}::${text.replace(/%/g, "%25").replace(/\n/g, "%0A")}`);
 }

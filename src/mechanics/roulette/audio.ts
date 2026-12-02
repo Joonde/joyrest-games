@@ -12,7 +12,7 @@ export function taskAudioOf(session: Session, task: RouletteTask | undefined, re
     if (task.answerMusic?.trackId) return "answer";
     if (task.clip.trackId && task.clip.chorusStart !== null) return "chorus";
   }
-  if (result.mode !== "task" || result.choosingOpponent || result.battleTally) return null;
+  if (result.mode !== "task" || result.choosingOpponent || result.choosingRisk || result.battleTally) return null;
   if (task.video.source !== "none") return "video";
   return task.clip.trackId && (stage === "question" || result.pause) ? "question" : null;
 }

@@ -1,5 +1,6 @@
 /* «Рулетка судьбы»: экран зала, телефоны и пульт. */
 .fr-screen {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;

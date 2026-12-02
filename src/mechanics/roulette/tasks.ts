@@ -20,7 +20,7 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 export function acceptsTaskAnswer(task: RouletteTask, r: RouletteResult, order: readonly string[], team: string, personal: boolean, value: unknown): boolean {
   const turn = r.turn?.team;
-  if (!turn || !order.includes(turn) || !order.includes(team)) return false;
+  if (r.choosingRisk || !turn || !order.includes(turn) || !order.includes(team)) return false;
   const fields = asRecord(value);
   if (task.kind === "battle") {
     if (r.choosingOpponent && !personal && turn === team) {
@@ -100,7 +100,8 @@ function activeMilliseconds(from: number, until: number, pauses: NonNullable<Rou
   return Math.max(0, until - from - paused);
 }
 
-export function taskScores(task: RouletteTask, r: RouletteResult, state: SessionState, order: readonly string[], answers: readonly Answer[]): Record<string, number> {
+export function taskScores(task: RouletteTask, r: RouletteResult, state: SessionState, order: readonly string[], answers: readonly Answer[], rounded = true): Record<string, number> {
+  const round = (points: number) => rounded ? roundScore(points) : points;
   const valid = validTaskAnswers(task, r, state, order, answers);
   const pts = task.points;
   if (task.kind === "number" && task.numberAnswer !== null) {
@@ -113,7 +114,7 @@ export function taskScores(task: RouletteTask, r: RouletteResult, state: Session
       // При равенстве места 1, 1, 3. Считаем игроков впереди, а не разные расстояния.
       const place = guesses.filter((other) => other.difference < a.difference).length;
       const share = (task.scoring === "closest" ? [1] : [1, .6, .3])[place] ?? 0;
-      return [a.pid, roundScore(pts * share * (a.exact ? 1.5 : 1))];
+      return [a.pid, round(pts * share * (a.exact ? 1.5 : 1))];
     }));
   }
   if (task.kind === "speed") {
@@ -125,7 +126,7 @@ export function taskScores(task: RouletteTask, r: RouletteResult, state: Session
     const limit = activeMilliseconds(start, start + state.timeLimit * 1000, pauses);
     const times = correct.map((a) => Math.min(limit, activeMilliseconds(start, a.submittedAt!, pauses)));
     const best = Math.min(...times);
-    return Object.fromEntries(correct.map((a, i) => [a.pid, roundScore(pts * (1 - .5 * (times[i]! - best) / Math.max(1, limit - best)))]));
+    return Object.fromEntries(correct.map((a, i) => [a.pid, round(pts * (1 - .5 * (times[i]! - best) / Math.max(1, limit - best)))]));
   }
   const answer = valid[0];
   if (!answer) return {};
@@ -142,12 +143,13 @@ export function taskScores(task: RouletteTask, r: RouletteResult, state: Session
     const values = answer.value as string[];
     share = task.pictures.filter((picture, i) => matches(values[i], picture.answers)).length / task.pictures.length;
   }
-  return { [answer.pid]: roundScore(pts * share) };
+  return { [answer.pid]: round(pts * share) };
 }
 
-export function ratingScore(task: RouletteTask, r: RouletteResult, state: SessionState, order: readonly string[], list: readonly Answer[]): number {
+export function ratingScore(task: RouletteTask, r: RouletteResult, state: SessionState, order: readonly string[], list: readonly Answer[], rounded = true): number {
   const rates = validTaskAnswers(task, r, state, order, list).map((a) => asRecord(a.value).rate as number);
-  return rates.length ? roundScore(task.points * rates.reduce((sum, rate) => sum + rate, 0) / (5 * rates.length)) : 0;
+  const score = rates.length ? task.points * rates.reduce((sum, rate) => sum + rate, 0) / (5 * rates.length) : 0;
+  return rounded ? roundScore(score) : score;
 }
 
 export function battleVotes(task: RouletteTask, r: RouletteResult, state: SessionState, order: readonly string[], list: readonly Answer[], participants: readonly Participant[]): Record<string, number> {

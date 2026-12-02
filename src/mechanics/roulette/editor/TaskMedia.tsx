@@ -147,6 +147,14 @@ export function TaskMedia({ gameId, task, editable, hasIssue, onChange }: Props)
           </Fold>
         </>
       )}
+      {(!tracksRepo || !task.clip.trackId) && <label className="fr-editor__check">
+        <input type="checkbox" checked={task.clip.confetti} disabled={!editable}
+          onChange={(e) => {
+            const confetti = e.target.checked;
+            onChange((current) => ({ clip: { ...current.clip, confetti } }));
+          }} />
+        Конфетти на экране при верном ответе
+      </label>}
       {loading && <p className="muted small" role="status">Сохраняем файл…</p>}
       {error && <p className="fr-editor__status-error" role="alert">{error}</p>}
     </>

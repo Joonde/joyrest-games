@@ -507,7 +507,7 @@ export interface Participant {
 // docs/TEAM_LOBBY_AND_COLLABORATION_TZ_2026-11-22.md: как собираются команды. Логика — `src/core/teamFormation.ts`.
 
 /** «Сами» — гости создают команды и вступают; «Случайно» — ведущий делит всех на связи. */
-export type TeamFormationMode = "self" | "randomTeams";
+export type TeamFormationMode = "self" | "randomTeams" | "randomCaptains";
 
 export interface TeamFormation {
   mode: TeamFormationMode;

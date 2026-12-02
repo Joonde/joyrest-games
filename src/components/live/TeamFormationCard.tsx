@@ -25,7 +25,7 @@ import {
 } from "../../data";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { NameText } from "../NameText";
-import { SeatSteppers } from "../TeamFormationPicker";
+import { FORMATION_MODES, SeatSteppers } from "../TeamFormationPicker";
 import "./teamLobby.css";
 
 /** Сколько гостей без команды показывать сразу; остальные — «Показать всех» (решение владельца 28 ноября 2026). */
@@ -154,8 +154,9 @@ export function TeamFormationCard({
   // revision из ответа сервера: следующее действие не ждёт, пока поток принесёт новую (иначе лишний 409).
   const [knownRevision, setKnownRevision] = useState(0);
   const revision = Math.max(formation.revision, knownRevision);
-  const random = formation.mode === "randomTeams";
-  const beforeSplit = random && teams.length === 0 && lobbyPhase;
+  const captainDraw = formation.mode === "randomCaptains";
+  const random = formation.mode !== "self";
+  const beforeSplit = random && !formation.distributed && lobbyPhase;
   // Во время игры исключения не действуют (ТЗ 6.4).
   const isExcluded = (p: Participant) => lobbyPhase && excluded.has(p.id);
   const online = (p: Participant) => isOnline(p, now);
@@ -214,7 +215,7 @@ export function TeamFormationCard({
   };
 
   const distribute = () =>
-    run(() => repo.distribute(session.id, revision, offlineChosen), (r) => summary(r, `Разделили на ${formation.teamCount} ${plural(formation.teamCount, "команду", "команды", "команд")}`));
+    run(() => repo.distribute(session.id, revision, offlineChosen), (r) => summary(r, captainDraw ? "Выбрали капитанов" : `Разделили на ${formation.teamCount} ${plural(formation.teamCount, "команду", "команды", "команд")}`));
   const autoAssign = () => run(() => repo.autoAssign(session.id, revision, offlineChosen), (r) => summary(r, "Распределили"));
   const reset = () =>
     run(
@@ -367,7 +368,7 @@ export function TeamFormationCard({
 
   return (
     <section className="card">
-      <p className="eyebrow">Команды · {random ? "случайно" : "гости сами"}</p>
+      <p className="eyebrow">Команды · {captainDraw ? "случайные капитаны" : random ? "случайно" : "гости сами"}</p>
       <h2>{title}</h2>
       <div className="lob-row" aria-live="polite">
         {beforeSplit ? (
@@ -395,7 +396,7 @@ export function TeamFormationCard({
           {!beforeSplit && <h3>Без команды: {waiting.length}</h3>}
           {random && lobbyPhase && (
             <p className="muted small">
-              {beforeSplit ? "Делим тех, у кого галочка. " : ""}Снимите галочку, если гость не играет. Поставьте гостю не на связи — у него мог погаснуть экран.
+              {beforeSplit ? (captainDraw ? "Кандидаты в капитаны отмечены галочкой. " : "Делим тех, у кого галочка. ") : ""}Снимите галочку, если гость не играет. Поставьте гостю не на связи — у него мог погаснуть экран.
             </p>
           )}
           <ul className="lob-list">
@@ -438,7 +439,8 @@ export function TeamFormationCard({
       {beforeSplit ? (
         <>
           <button type="button" className="btn btn--block" disabled={busy || chosen.length < formation.teamCount} onClick={() => void distribute()}>
-            Разделить {chosen.length} {plural(chosen.length, "гостя", "гостей", "гостей")} на {formation.teamCount} {plural(formation.teamCount, "команду", "команды", "команд")}
+            {captainDraw ? "Выбрать капитанов случайно" :
+              `Разделить ${chosen.length} ${plural(chosen.length, "гостя", "гостей", "гостей")} на ${formation.teamCount} ${plural(formation.teamCount, "команду", "команды", "команд")}`}
           </button>
           {chosen.length < formation.teamCount && <p className="muted small">Нужно хотя бы {formation.teamCount} {plural(formation.teamCount, "гость", "гостя", "гостей")} с галочкой — по одному на команду.</p>}
         </>
@@ -451,9 +453,9 @@ export function TeamFormationCard({
         )
       )}
 
-      {lobbyPhase && teams.length > 0 && (
+      {lobbyPhase && (teams.length > 0 || (captainDraw && formation.distributed)) && (
         <button type="button" className="btn btn--quiet btn--block" disabled={busy} onClick={() => setConfirmReset(true)}>
-          {random ? "Сбросить команды и разделить заново" : "Сбросить все команды"}
+          {captainDraw ? "Сбросить команды и выбрать капитанов заново" : random ? "Сбросить команды и разделить заново" : "Сбросить все команды"}
         </button>
       )}
 
@@ -462,11 +464,11 @@ export function TeamFormationCard({
           {lobbyPhase && teams.length === 0 && (
             <fieldset>
               <legend>Как собираем команды</legend>
-              {(["self", "randomTeams"] as const).map((mode) => (
-                <label key={mode} className="choice">
-                  <input type="radio" name="lobbyMode" checked={draft.mode === mode} onChange={() => setDraft((d) => ({ ...d, mode }))} />
+              {FORMATION_MODES.map(({ id, title }) => (
+                <label key={id} className="choice">
+                  <input type="radio" name="lobbyMode" checked={draft.mode === id} onChange={() => setDraft((d) => ({ ...d, mode: id }))} />
                   <span className="choice__text">
-                    <span className="choice__title">{mode === "self" ? "Гости сами" : "Случайно"}</span>
+                    <span className="choice__title">{title}</span>
                   </span>
                 </label>
               ))}

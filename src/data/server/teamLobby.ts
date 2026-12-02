@@ -3,6 +3,7 @@
  * свой `actionId` один раз: обрыв связи или ответ 5xx — тот же запрос ещё два раза, сервер вернёт прежний результат и не
  * перемешает людей заново. Отказы с кодом (`team-full`, `formation-changed`…) не повторяются.
  */
+import { isFormationMode } from "../../core/teamFormation";
 import type { TeamFormationResult, TeamLobbyRepository } from "../contracts";
 import { errorCodeOf } from "../retry";
 import type { PublicLobbyTeam, TeamFormation, TeamLobbyPublic, TeamLobbySnapshot } from "../types";
@@ -30,7 +31,7 @@ const num = (value: unknown) => (typeof value === "number" && Number.isFinite(va
 
 export function parseFormation(value: unknown): TeamFormation | null {
   const d = asRecord(value);
-  if (d.mode !== "self" && d.mode !== "randomTeams") return null;
+  if (!isFormationMode(d.mode)) return null;
   const formation: TeamFormation = {
     mode: d.mode,
     teamCount: num(d.teamCount),

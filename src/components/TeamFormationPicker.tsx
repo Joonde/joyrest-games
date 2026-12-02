@@ -15,9 +15,10 @@ export interface FormationChoice {
 
 export const DEFAULT_FORMATION: FormationChoice = { mode: "self", teamCount: TEAM_LIMITS.defaultTeams, maxMembers: TEAM_LIMITS.defaultMembers };
 
-const MODES: Array<{ id: TeamFormationMode; title: string; hint: string }> = [
+export const FORMATION_MODES: Array<{ id: TeamFormationMode; title: string; hint: string }> = [
   { id: "self", title: "Гости сами", hint: "Кто-то создаёт команду и становится капитаном, остальные вступают." },
   { id: "randomTeams", title: "Случайно", hint: "Вы нажимаете «Разделить» — все гости на связи делятся поровну, капитанов выбирает система." },
+  { id: "randomCaptains", title: "Случайные капитаны", hint: "Ведущий запускает жеребьёвку, остальные гости выбирают команду." },
 ];
 
 export function Stepper({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (n: number) => void }) {
@@ -64,7 +65,7 @@ export function TeamFormationPicker({ value, onChange }: { value: FormationChoic
   return (
     <fieldset>
       <legend>Как собираем команды</legend>
-      {MODES.map((mode) => (
+      {FORMATION_MODES.map((mode) => (
         <label key={mode.id} className="choice">
           <input type="radio" name="formationMode" checked={value.mode === mode.id} onChange={() => onChange({ ...value, mode: mode.id })} />
           <span className="choice__text">

@@ -2,7 +2,7 @@
 # экран зала проходят «Сами» и «Случайно». Приложение запускается прямо в сборщике со своей базой PostgreSQL — test и
 # основная версия не трогаются (Claude Code работает на самом сервере: 50 браузеров там мешали бы играм).
 # Вручную (Run workflow) или коммитом с [lobby] / [roulette-load] в ветке claude/*.
-# Аннотация и снимки публикуются в ветку e2e-shots, в team-lobby или roulette-load.
+# Аннотация и снимки публикуются в ветку e2e-shots, в team-lobby, roulette-load или random-captains.
 name: Проверка командного лобби
 
 on:
@@ -14,6 +14,7 @@ on:
         options:
           - full
           - roulette-load
+          - captains
         default: full
       phones:
         description: "Сколько телефонов"
@@ -104,7 +105,10 @@ jobs:
           git config user.email "ci@joy-rest.ru"
           git fetch origin e2e-shots 2>/dev/null && git checkout -B e2e-shots FETCH_HEAD || { git checkout --orphan e2e-shots; git rm -rq --cached . 2>/dev/null || true; }
           report_dir=team-lobby
-          if [ "$LOBBY_CHECK" = roulette-load ]; then report_dir=roulette-load; fi
+          case "$LOBBY_CHECK" in
+            roulette-load) report_dir=roulette-load ;;
+            captains) report_dir=random-captains ;;
+          esac
           rm -rf "$report_dir" && mkdir -p "$report_dir" && cp /tmp/e2e/shots/* "$report_dir/" 2>/dev/null || true
           tail -n 200 /tmp/server.log > "$report_dir/server-tail.log" 2>/dev/null || true
           git add -A "$report_dir"
@@ -121,7 +125,7 @@ jobs:
 
   shared-test:
     name: Матрица механик на общем test
-    if: github.event_name == 'push' && (contains(github.event.head_commit.message, '[lobby-test]') || contains(github.event.head_commit.message, '[roulette-test]'))
+    if: github.event_name == 'push' && (contains(github.event.head_commit.message, '[lobby-test]') || contains(github.event.head_commit.message, '[roulette-test]') || contains(github.event.head_commit.message, '[captains-test]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     concurrency:
@@ -136,7 +140,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Демо-игры и браузер
         env:
-          CHECK: ${{ contains(github.event.head_commit.message, '[roulette-test]') && 'roulette' || 'matrix' }}
+          CHECK: ${{ contains(github.event.head_commit.message, '[roulette-test]') && 'roulette' || contains(github.event.head_commit.message, '[captains-test]') && 'captains' || 'matrix' }}
         run: |
           mkdir -p /tmp/e2e
           cp scripts/e2e/team-lobby.mjs /tmp/e2e/
@@ -167,7 +171,7 @@ jobs:
           E2E_SHOTS: /tmp/e2e/shots
           E2E_HOST_EMAIL: load@joy-rest.ru
           E2E_HOST_PASSWORD: ${{ secrets.LOAD_HOST_PASSWORD }}
-          LOBBY_CHECK: ${{ contains(github.event.head_commit.message, '[roulette-test]') && 'roulette' || 'matrix' }}
+          LOBBY_CHECK: ${{ contains(github.event.head_commit.message, '[roulette-test]') && 'roulette' || contains(github.event.head_commit.message, '[captains-test]') && 'captains' || 'matrix' }}
           LOBBY_DEMO: /tmp/e2e/demo.json
           LOBBY_MATRIX: /tmp/e2e/matrix.json
       - uses: actions/upload-artifact@v4

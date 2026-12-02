@@ -47,10 +47,10 @@ describe("командное лобби: настройки", () => {
     expect(settingsError("6", 4)).toBe("invalid-argument");
   });
 
-  it("новые настройки: по умолчанию 6 команд по 10; «Случайные капитаны» в первой версии нет", () => {
+  it("новые настройки: по умолчанию 6 команд по 10; три режима формирования", () => {
     expect(newFormation({ mode: "self" })).toEqual({ mode: "self", teamCount: 6, maxMembers: 10, revision: 1, distributed: false, excluded: [] });
     expect(newFormation({ mode: "randomTeams", teamCount: 5, maxMembers: 4 })).toMatchObject({ mode: "randomTeams", teamCount: 5, maxMembers: 4 });
-    expect(newFormation({ mode: "randomCaptains" })).toBeNull();
+    expect(newFormation({ mode: "randomCaptains" })).toMatchObject({ mode: "randomCaptains", teamCount: 6, maxMembers: 10 });
     expect(newFormation({ mode: "self", teamCount: 20, maxMembers: 10 })).toBeNull();
     expect(newFormation("self")).toBeNull();
   });
@@ -58,7 +58,7 @@ describe("командное лобби: настройки", () => {
   it("старая сессия и мусор — прежнее лобби без ошибок; неверные числа не роняют разбор", () => {
     expect(parseTeamFormation(null)).toBeNull();
     expect(parseTeamFormation({ mode: "legacy" })).toBeNull();
-    expect(parseTeamFormation({ mode: "randomCaptains", teamCount: 3 })).toBeNull();
+    expect(parseTeamFormation({ mode: "unknown", teamCount: 3 })).toBeNull();
     expect(parseTeamFormation({ mode: "self", teamCount: "x", revision: -1, excluded: ["a", 5] })).toEqual({
       mode: "self",
       teamCount: 6,
@@ -195,6 +195,12 @@ describe("телефон гостя в управляемом лобби (1в)",
   it("«Случайно»: до деления ждём, после — «команды уже собраны»", () => {
     expect(phoneLobbyStatus(random, null, "lobby")).toBe("waitSplit");
     expect(phoneLobbyStatus({ ...random, distributed: true }, null, "lobby")).toBe("afterSplit");
+  });
+  it("при случайных капитанах выбор команды открывается после жеребьёвки", () => {
+    const draw = { mode: "randomCaptains" as const, distributed: false };
+    expect(phoneLobbyStatus(draw, null, "lobby")).toBe("waitSplit");
+    expect(phoneLobbyStatus({ ...draw, distributed: true }, null, "lobby")).toBe("choose");
+    expect(canCreateTeam({ ...draw, teamCount: 6 }, 2)).toBe(false);
   });
   it("игра идёт, а команды нет — ждёт ведущего в обоих режимах", () => {
     expect(phoneLobbyStatus(self, null, "playing")).toBe("waitHost");

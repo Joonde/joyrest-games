@@ -417,7 +417,7 @@ function Lobby({ session }: { session: Session }) {
   const ordered = teams ? teamOrder(session.leaderboard) : [];
   const phonesTotal = managed && lobby ? lobby.joinedCount : teams ? Object.values(reveal.sizes ?? {}).reduce((a, b) => a + b, 0) : 0;
   // «Случайно» до деления: команд ещё нет — показываем, сколько гостей ждут деления, а не «0 команд».
-  const waitingSplit = managed && lobby !== null && lobby.formation.mode === "randomTeams" && !lobby.formation.distributed && board.length === 0;
+  const waitingSplit = managed && lobby !== null && lobby.formation.mode !== "self" && !lobby.formation.distributed && board.length === 0;
   return (
     <main className="screen screen--lobby">
       <div className="screen__qr">
@@ -444,7 +444,9 @@ function Lobby({ session }: { session: Session }) {
             · ждём {waitLabel}
           </span>
         </div>
-        {waitingSplit && <p className="screen-note lobby-joined__split">Ведущий скоро разделит всех на команды</p>}
+        {waitingSplit && <p className="screen-note lobby-joined__split">
+          {lobby.formation.mode === "randomCaptains" ? "Ведущий скоро выберет капитанов" : "Ведущий скоро разделит всех на команды"}
+        </p>}
         <div className={`chips lobby-joined__list${board.length > 60 ? " is-dense is-tiny" : board.length > 40 ? " is-dense" : board.length > 14 ? " is-compact" : ""}`} aria-live="polite">
           {teams
             ? ordered.map((team) => {

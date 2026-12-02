@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Form
 import { formatSessionCode } from "../../core/code";
 import { randomEmoji, splitEmoji, withEmoji } from "../../core/emoji";
 import { cleanName, isValidName, NAME_MAX_LENGTH } from "../../core/names";
-import { canCreateTeam, formationPhrase, phoneLobbyStatus, plural } from "../../core/teamFormation";
+import { canChooseTeam, canCreateTeam, formationPhrase, phoneLobbyStatus, plural } from "../../core/teamFormation";
 import { errorCodeOf, participantsRepo, teamLobbyRepo, type Participant, type Session, type TeamLobbySnapshot } from "../../data";
 import { teamColorVar } from "../../themes/registry";
 import { EmojiPicker } from "../EmojiPicker";
@@ -258,7 +258,7 @@ export function TeamLobbyPhone({
 
       {status === "waitSplit" && (
         <div className="card card--center">
-          <h1>Ведущий скоро разделит всех на команды</h1>
+          <h1>{formation.mode === "randomCaptains" ? "Ведущий скоро выберет капитанов" : "Ведущий скоро разделит всех на команды"}</h1>
           <p>Не закрывайте страницу.</p>
         </div>
       )}
@@ -314,7 +314,7 @@ export function TeamLobbyPhone({
               }}
             />
           )}
-          {phase === "lobby" && formation.mode === "self" && (
+          {phase === "lobby" && canChooseTeam(formation) && (
             <button type="button" className="btn btn--secondary btn--block" disabled={busy !== null} onClick={() => void leave()}>
               {busy === "leave" ? "Выходим…" : "Покинуть команду"}
             </button>

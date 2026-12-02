@@ -19,11 +19,13 @@ import { NAME_MAX_LENGTH } from "../../src/core/names";
 import { isOnline } from "../../src/core/presence";
 import {
   autoTeamNames,
+  canChooseTeam,
   formationRevision,
   isFormationMode,
   parseTeamFormation,
   pickCaptain,
   planAutoAssign,
+  planCaptainTeams,
   planDistribution,
   settingsError,
   teamNameKey,
@@ -552,20 +554,25 @@ export function createTeamLobby(deps: TeamLobbyDeps) {
         },
         async (ctx, body) => {
           const formation = ctx.formation as TeamFormation;
-          if (formation.mode !== "randomTeams" || ctx.phase !== "lobby") throw new LobbyError(409, "failed-precondition");
+          if (formation.mode === "self" || ctx.phase !== "lobby") throw new LobbyError(409, "failed-precondition");
           const { teams } = roster(ctx.rows);
           if (formation.distributed || teams.length > 0) throw new LobbyError(409, "already-distributed");
           const picked = selectPlayers(ctx, pickIds(body.includeOffline) ?? []);
           if (picked.chosen.length < formation.teamCount) throw new LobbyError(409, "not-enough-players");
-          if (picked.chosen.length > formation.teamCount * formation.maxMembers) throw new LobbyError(409, "capacity-exceeded");
-          const groups = planDistribution(picked.chosen, formation.teamCount, secureInt);
-          const names = autoTeamNames(groups.length, [], secureInt);
+          if (formation.mode === "randomTeams" && picked.chosen.length > formation.teamCount * formation.maxMembers) {
+            throw new LobbyError(409, "capacity-exceeded");
+          }
           const byId = new Map(ctx.rows.map((r) => [r.id, r]));
+          const candidateOf = (pid: string) => candidate(byId.get(pid) as ParticipantRow, ctx.at);
+          const groups = formation.mode === "randomCaptains"
+            ? planCaptainTeams(picked.chosen.map(candidateOf), formation.teamCount, secureInt)
+            : planDistribution(picked.chosen, formation.teamCount, secureInt);
+          const names = autoTeamNames(groups.length, [], secureInt);
           const assigned: Record<string, string> = {};
           const created: Array<{ id: string; captain: string; unwilling: boolean }> = [];
           for (const [i, group] of groups.entries()) {
             const teamId = newId();
-            const captain = pickCaptain(group.map((pid) => candidate(byId.get(pid) as ParticipantRow, ctx.at)), secureInt);
+            const captain = pickCaptain(group.map(candidateOf), secureInt);
             if (!captain) continue;
             ctx.out.changed.push(await insertTeam(ctx.tx, ctx.session.id, teamId, names[i] ?? teamId, captain.id));
             ctx.out.changed.push(...(await setTeam(ctx.tx, ctx.session.id, group, teamId)));
@@ -573,7 +580,8 @@ export function createTeamLobby(deps: TeamLobbyDeps) {
             created.push({ id: teamId, captain: captain.id, unwilling: captain.unwilling });
           }
           const revision = await bump(ctx, { distributed: true });
-          return { assigned, teams: created, skippedOffline: picked.skippedOffline, skippedExcluded: picked.skippedExcluded, ignored: picked.ignored, revision };
+          return { assigned, teams: created, ...(formation.mode === "randomCaptains" ? { rest: picked.chosen.filter((pid) => !assigned[pid]) } : {}),
+            skippedOffline: picked.skippedOffline, skippedExcluded: picked.skippedExcluded, ignored: picked.ignored, revision };
         },
       ),
     );
@@ -593,7 +601,7 @@ export function createTeamLobby(deps: TeamLobbyDeps) {
           const { teams, members } = roster(ctx.rows);
           // Составы во время игры меняются только между вопросами (ТЗ 7.4).
           if (ctx.phase === "playing" && deps.stageOf(ctx.session.state) === "question") throw new LobbyError(409, "failed-precondition");
-          if (teams.length === 0 || (formation.mode === "randomTeams" && ctx.phase === "lobby" && !formation.distributed)) {
+          if (teams.length === 0 || (formation.mode !== "self" && ctx.phase === "lobby" && !formation.distributed)) {
             throw new LobbyError(409, "failed-precondition");
           }
           const picked = selectPlayers(ctx, pickIds(body.includeOffline) ?? []);
@@ -684,7 +692,7 @@ export function createTeamLobby(deps: TeamLobbyDeps) {
           const formation = ctx.formation as TeamFormation;
           const { teams, waiting } = roster(ctx.rows);
           if (ctx.phase === "playing" && deps.stageOf(ctx.session.state) === "question") throw new LobbyError(409, "failed-precondition");
-          if (formation.mode === "randomTeams" && ctx.phase === "lobby" && !formation.distributed) throw new LobbyError(409, "failed-precondition");
+          if (formation.mode !== "self" && ctx.phase === "lobby" && !formation.distributed) throw new LobbyError(409, "failed-precondition");
           if (teams.length >= formation.teamCount) throw new LobbyError(409, "team-limit");
           const captain = waiting.find((p) => p.id === body.captainPid);
           if (!captain) throw new LobbyError(409, "already-assigned");
@@ -750,7 +758,7 @@ export function createTeamLobby(deps: TeamLobbyDeps) {
           if (!formation) throw new LobbyError(404, "not-found");
           const phase = deps.phaseOf(session.state);
           if (phase !== "lobby") throw new LobbyError(409, "playing");
-          if (formation.mode !== "self") throw new LobbyError(403, "permission-denied");
+          if (!canChooseTeam(formation)) throw new LobbyError(403, "permission-denied");
           const rows = await allRows(tx, id);
           const me = rows.find((r) => r.id === pid && r.kind === "player");
           if (!me) throw new LobbyError(404, "not-found");
@@ -858,7 +866,7 @@ export function createTeamLobby(deps: TeamLobbyDeps) {
         let teamId = existing ? teamOf(existing) : null;
         if (requested !== null && requested !== teamId) {
           if (phase !== "lobby") throw new LobbyError(409, "playing");
-          if (formation.mode !== "self") throw new LobbyError(403, "permission-denied");
+          if (!canChooseTeam(formation)) throw new LobbyError(403, "permission-denied");
           if (teamId !== null) throw new LobbyError(409, "already-assigned");
           if (!teams.some((t) => t.id === requested)) throw new LobbyError(400, "invalid-argument");
           if (members(requested).length >= formation.maxMembers) throw new LobbyError(409, "team-full");

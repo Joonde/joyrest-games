@@ -1130,6 +1130,72 @@ async function rouletteLoadScenario(host) {
   ok("50 гостей прошли от QR до награждения за " + Math.round((Date.now() - started) / 1000) + " с на стенде");
 }
 
+async function randomCaptainsScenario(host) {
+  const setup = await newPage("Запуск случайных капитанов", PHONE, host.token);
+  const title = "Жеребьёвка капитанов";
+  const gameId = "e2ecap" + randomUUID().replace(/-/g, "").slice(0, 12);
+  const made = await api("POST", "/api/games", host.cookie, { id: gameId, title, ownerId: host.profile.uid,
+    scope: "personal", mechanic: "quiz", playMode: "teams", themeId: "joyrest", content: DEMO.content });
+  if (made.status !== 200) throw new Error("Не удалось создать игру для проверки: HTTP " + made.status);
+  let s;
+  try {
+    await setup.goto(`${BASE}/studio/launch/${gameId}`);
+    await setup.getByRole("radio", { name: /^Команды/ }).check({ timeout: WAIT });
+    await setup.getByRole("radio", { name: /^Случайные капитаны/ }).check({ timeout: WAIT });
+    for (const [label, touches] of [["Команд: меньше", 4], ["Мест в команде: меньше", 7]]) {
+      for (let i = 0; i < touches; i++) await setup.getByRole("button", { name: label, exact: true }).click({ timeout: WAIT });
+    }
+    await setup.getByRole("button", { name: "Создать сессию", exact: true }).click({ timeout: WAIT });
+    await setup.waitForURL(/\/host\/\d{6}/, { timeout: WAIT });
+    const code = new URL(setup.url()).pathname.split("/").at(-1);
+    const launched = await api("GET", `/api/sessions/by-code/${code}?host=${encodeURIComponent(host.profile.uid)}`, host.cookie);
+    if (launched.status !== 200) throw new Error("Не удалось открыть сессию с пульта: HTTP " + launched.status);
+    s = { id: launched.data.id, code };
+    createdSessions.add(s.id);
+    check(launched.data.teamFormation?.mode === "randomCaptains" && launched.data.teamFormation.teamCount === 2 &&
+      launched.data.teamFormation.maxMembers === 3, "сессия запущена из студии со случайными капитанами");
+    await setup.goto(`${BASE}/studio/guide#roulette`);
+    await setup.getByText(/Очки и потраченные бонусы этого итога вернутся/).waitFor({ timeout: WAIT });
+    await noSideScroll(setup, "инструкция ведущего по рулетке");
+  } finally {
+    await api("DELETE", `/api/games/${gameId}`, host.cookie);
+  }
+  const { pult, screen } = await openHall(host, s, "случайные капитаны");
+  const [a, b, c, d, e] = await phones("Капитаны", 5, s.code);
+  await screen.getByText("Ведущий скоро выберет капитанов", { exact: true }).waitFor({ timeout: WAIT });
+  await c.page.getByRole("heading", { name: "Ведущий скоро выберет капитанов", exact: true }).waitFor({ timeout: WAIT });
+  const url = `/api/sessions/${s.id}`;
+  const crew = async () => (await api("GET", url + "/participants", host.cookie)).data;
+  for (const phone of [c, d, e]) await phone.page.getByLabel("Не хочу быть капитаном").check();
+  await until(async () => (await crew()).filter((p) => p.noCaptain).length === 3, WAIT, "на сервере учтено согласие");
+  await pult.getByRole("button", { name: "Выбрать капитанов случайно", exact: true }).click({ timeout: WAIT });
+  await Promise.all([a, b].map((p) => p.waitState(/Вы капитан/, "получил роль капитана")));
+  const teams = (await crew()).filter((p) => p.kind === "team");
+  check(teams.length === 2 && teams.every((p) => [a.uid, b.uid].includes(p.captainUid)),
+    "жеребьёвка создала две команды с согласными капитанами");
+  await c.page.getByRole("heading", { name: "Выберите команду", exact: true }).waitFor({ timeout: WAIT });
+  check(await c.page.getByRole("button", { name: /^Создать команду/ }).count() === 0, "участники выбирают из готовых команд");
+  await a.page.getByRole("button", { name: "Изменить название или смайлик", exact: true }).click();
+  await a.page.getByLabel("Название команды").fill("Лисы");
+  await a.page.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await c.joinTeam("Лисы");
+  await c.waitState(/Вы в команде/, "самостоятельно выбрал команду");
+  await c.page.getByRole("button", { name: "Покинуть команду", exact: true }).click();
+  await c.page.getByRole("heading", { name: "Выберите команду", exact: true }).waitFor({ timeout: WAIT });
+  const [late] = await phones("Позже", 1, s.code);
+  await late.joinTeam("Лисы");
+  await late.waitState(/Вы в команде/, "выбрал команду после жеребьёвки");
+  await shot(d.page, "случайные-капитаны-выбор-команды");
+  await pult.getByRole("button", { name: "Распределить оставшихся (3)", exact: true }).click({ timeout: WAIT });
+  await Promise.all([c, d, e].map((p) => p.waitState(/Вы в команде/, "автодобор дал место")));
+  const finalCrew = await crew();
+  check(teams.every((t) => finalCrew.filter((p) => p.teamId === t.id).length === 3), "автодобор заполнил команды в пределах лимита");
+  await noSideScroll(late.page, "телефон в режиме случайных капитанов");
+  await pult.getByRole("button", { name: "Начать игру", exact: true }).last().click({ timeout: WAIT });
+  await until(async () => (await api("GET", url, host.cookie)).data?.state?.phase === "playing", WAIT, "игра стартовала");
+  ok("пульт, зал и шесть телефонов прошли жеребьёвку, выбор команды и начало игры");
+}
+
 browser = await chromium.launch();
 let fatal = null;
 try {
@@ -1158,11 +1224,13 @@ try {
       ["Рулетка — бонусы команды", rouletteBonusScenario]]
     : CHECK === "roulette-load"
     ? [["Рулетка — полная партия на 50 гостей", rouletteLoadScenario]]
+    : CHECK === "captains"
+    ? [["Жеребьёвка капитанов", randomCaptainsScenario]]
     : CHECK === "matrix"
     ? [["Командные действия", interactionScenario], ["Лото", lottoScenario], ["Матрица механик", matrixScenario]]
     : CHECK === "interactions"
       ? [["Командные действия", interactionScenario], ["Лото", lottoScenario]]
-      : [["«Сами»", selfScenario], ["«Случайно»", randomScenario], ["Совместимость", compatibilityScenario], ["Командные действия", interactionScenario], ["Лото", lottoScenario]];
+      : [["«Сами»", selfScenario], ["«Случайно»", randomScenario], ["Жеребьёвка капитанов", randomCaptainsScenario], ["Совместимость", compatibilityScenario], ["Командные действия", interactionScenario], ["Лото", lottoScenario]];
   for (const [name, run] of scenarios) {
     try {
       await run(host);
@@ -1183,10 +1251,10 @@ try {
 }
 
 say(`\nИтог: ${problems.length === 0 ? "✅ всё прошло" : `❌ проблем: ${problems.length}`}`);
-writeFileSync(join(SHOTS, "report.json"), JSON.stringify({ base: BASE, phones: CHECK === "roulette-load" ? 50 : PHONES, at: new Date().toISOString(), ok: problems.length === 0, problems, report }, null, 2));
+writeFileSync(join(SHOTS, "report.json"), JSON.stringify({ base: BASE, phones: CHECK === "roulette-load" ? 50 : CHECK === "captains" ? 6 : PHONES, at: new Date().toISOString(), ok: problems.length === 0, problems, report }, null, 2));
 if (process.env.GITHUB_ACTIONS === "true") {
   const title = CHECK.startsWith("roulette") ? "Рулетка судьбы" : "Командное лобби";
-  const scenario = CHECK === "roulette" ? "два круга, типы заданий и бонусы" : CHECK === "roulette-load" ? "50 телефонов от QR до награждения" : CHECK === "full" ? `${PHONES} телефонов` : "действия и матрица";
+  const scenario = CHECK === "roulette" ? "два круга, типы заданий и бонусы" : CHECK === "roulette-load" ? "50 телефонов от QR до награждения" : CHECK === "captains" ? "жеребьёвка капитанов" : CHECK === "full" ? `${PHONES} телефонов` : "действия и матрица";
   const text = [`${problems.length ? "❌" : "✅"} ${title} · ${scenario}`, ...problems.slice(0, 20).map((p) => `• ${p}`)].join("\n");
   console.log(`::${problems.length ? "error" : "notice"} title=${title}::${text.replace(/%/g, "%25").replace(/\n/g, "%0A")}`);
 }

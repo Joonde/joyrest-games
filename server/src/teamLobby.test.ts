@@ -194,9 +194,9 @@ describe.skipIf(!url)("командное лобби на PostgreSQL", () => {
     expect((await call("GET", "/api/sessions/lotto1/answers/8", host)).json()).toMatchObject([{ pid: "fox", uid: member!.uid }]);
   });
 
-  it("настройки при запуске: только режим команд, 1–20 команд, 2–10 мест, не больше 100 мест; «Случайные капитаны» — позже", async () => {
+  it("настройки при запуске: только режим команд, 1–20 команд, 2–10 мест, не больше 100 мест и три известных режима", async () => {
     expect((await newSession("bad1", { mode: "self", teamCount: 20, maxMembers: 10 })).statusCode).toBe(400);
-    expect((await newSession("bad2", { mode: "randomCaptains" })).statusCode).toBe(400);
+    expect((await newSession("bad2", { mode: "unknown" })).statusCode).toBe(400);
     expect((await newSession("bad3", { mode: "self" }, "solo")).statusCode).toBe(400);
     expect((await newSession("ok1", { mode: "randomTeams", teamCount: 10, maxMembers: 10 })).statusCode).toBe(200);
     const g = await device();
@@ -207,6 +207,47 @@ describe.skipIf(!url)("командное лобби на PostgreSQL", () => {
     expect((await call("GET", "/api/sessions/legacy1", g.cookie)).json().teamFormation).toBeNull();
     expect((await call("GET", "/api/sessions/legacy1/team-lobby", g.cookie)).statusCode).toBe(404);
     expect((await call("POST", `/api/sessions/legacy1/participants/${g.uid}/captain-pref`, g.cookie, { noCaptain: true })).statusCode).toBe(404);
+  });
+
+  it("«Случайные капитаны»: жеребьёвка учитывает согласие, другие гости выбирают команду или ждут автодобора", async () => {
+    const id = "drawcaps";
+    const path = `/api/sessions/${id}`;
+    expect((await newSession(id, { mode: "randomCaptains", teamCount: 2, maxMembers: 2 })).statusCode).toBe(200);
+    const [a, b, c, d, e, f, g] = await guests(id, 7);
+    for (const guest of [c!, d!, g!]) {
+      await call("POST", `${path}/participants/${guest.uid}/captain-pref`, guest.cookie, { noCaptain: true });
+    }
+    await call("POST", `${path}/team-formation/exclude`, host, { pid: e!.uid, excluded: true });
+    await offline(id, [f!.uid]);
+    const endpoint = `${path}/team-formation/distribute`;
+    const body = { actionId: actionId(), expectedRevision: await revision(id), includeOffline: [] };
+    const draw = await call("POST", endpoint, host, body);
+    expect(draw.statusCode, draw.body).toBe(200);
+    const result = draw.json();
+    expect(new Set(result.teams.map((team: { captain: string }) => team.captain))).toEqual(new Set([a!.uid, b!.uid]));
+    expect(new Set(result.rest)).toEqual(new Set([c!.uid, d!.uid, g!.uid]));
+    expect(result.skippedExcluded).toEqual([e!.uid]);
+    expect(result.skippedOffline).toEqual([f!.uid]);
+    expect((await call("POST", endpoint, host, body)).json()).toEqual(result);
+    expect((await hostAct(id, "team-formation/distribute")).statusCode).toBe(409);
+    expect((await rows(id)).filter((row) => row.team_id !== null)).toHaveLength(2);
+    const ownTeam = result.assigned[a!.uid];
+    const join = (guest: { cookie: string; uid: string }) =>
+      call("POST", `${path}/participants/${guest.uid}/join`, guest.cookie, { name: "Игрок", teamId: ownTeam });
+    expect((await call("POST", `${path}/teams`, c!.cookie, { id: "guestNew", name: "Новые" })).statusCode).toBe(403);
+    const pair = [c!, d!];
+    const joins = await Promise.all(pair.map(join));
+    expect(joins.map((response) => response.statusCode).sort()).toEqual([200, 409]);
+    const member = pair[joins.findIndex((response) => response.statusCode === 200)]!;
+    const rejected = pair[joins.findIndex((response) => response.statusCode === 409)]!;
+    expect((await call("POST", `${path}/teams/${ownTeam}/profile`, a!.cookie, { name: "🎨 Лисы" })).statusCode).toBe(200);
+    expect((await call("POST", `${path}/participants/${member.uid}/leave`, member.cookie)).statusCode).toBe(200);
+    expect((await join(rejected)).statusCode).toBe(200);
+    const assigned = await hostAct(id, "team-formation/auto-assign");
+    expect(assigned.statusCode, assigned.body).toBe(200);
+    expect(Object.keys(assigned.json().assigned)).toHaveLength(1);
+    expect(assigned.json().rest).toHaveLength(1);
+    expect((await rows(id)).filter((row) => row.team_id !== null)).toHaveLength(4);
   });
 
   it("«Сами»: создать команду — капитан и первый член; дубль названия, лимит команд, полная команда, выход капитана", async () => {

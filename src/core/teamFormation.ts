@@ -19,7 +19,7 @@ export const TEAM_LIMITS = {
 /** Форматы, у которых по правилам проекта своё командное лобби. */
 export const NO_MANAGED_TEAM_LOBBY = new Set(["olymp"]);
 
-const MODES = new Set<TeamFormationMode>(["self", "randomTeams"]);
+const MODES = new Set<TeamFormationMode>(["self", "randomTeams", "randomCaptains"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -223,6 +223,19 @@ export function pickCaptain(candidates: readonly CaptainCandidate[], randomInt?:
   return null;
 }
 
+/** Жеребьёвка капитанов с обычным приоритетом согласия и связи. */
+export function planCaptainTeams(candidates: readonly CaptainCandidate[], count: number, randomInt: RandomInt): string[][] {
+  let remaining = [...candidates];
+  const teams: string[][] = [];
+  for (let i = 0; i < count; i++) {
+    const captain = pickCaptain(remaining, randomInt);
+    if (!captain) break;
+    teams.push([captain.id]);
+    remaining = remaining.filter((candidate) => candidate.id !== captain.id);
+  }
+  return teams;
+}
+
 /**
  * Команды, где капитан отметил «Не хочу быть капитаном» (ТЗ 6.5): пульт показывает предупреждение. Не хранится — по
  * участникам; покрывает и случай, когда галочку поставил уже действующий капитан.
@@ -259,7 +272,9 @@ export function startBlockers(formation: TeamFormation, participants: readonly P
   // Ручная команда «без телефона» — запись без капитана; запись с капитаном без участника — уже убранная команда.
   const manual = Object.entries(leaderboard).filter(([id, e]) => e.kind === "team" && e.captainUid === undefined && !real.has(id)).length;
   const out: string[] = [];
-  if (teams.length === 0 && manual === 0) {
+  if (formation.mode === "randomCaptains" && !formation.distributed) {
+    out.push("Сначала выберите капитанов случайно.");
+  } else if (teams.length === 0 && manual === 0) {
     out.push(formation.mode === "randomTeams" ? "Сначала разделите гостей на команды." : "Пока нет ни одной команды.");
   }
   if (teams.length > formation.teamCount) out.push(`Команд больше, чем разрешено (${teams.length} из ${formation.teamCount}).`);
@@ -296,16 +311,22 @@ export type PhoneLobbyStatus = "team" | "choose" | "waitSplit" | "afterSplit" | 
 export function phoneLobbyStatus(formation: Pick<TeamFormation, "mode" | "distributed">, teamId: string | null, phase: "lobby" | "playing" | "finished"): PhoneLobbyStatus {
   if (teamId !== null) return "team";
   if (phase !== "lobby") return "waitHost";
-  if (formation.mode === "self") return "choose";
+  if (canChooseTeam(formation)) return "choose";
   return formation.distributed ? "afterSplit" : "waitSplit";
 }
 
 /** Одна фраза о режиме для телефона (ТЗ 5.2). */
 export function formationPhrase(formation: Pick<TeamFormation, "mode" | "teamCount" | "maxMembers">): string {
   const seats = `до ${formation.maxMembers} ${plural(formation.maxMembers, "человека", "человек", "человек")} в команде`;
+  if (formation.mode === "randomCaptains") return `Ведущий разыграет места капитанов, затем можно выбрать команду — ${seats}.`;
   return formation.mode === "self"
     ? `Команды собираете вы сами: создайте свою или присоединитесь — ${seats}.`
     : `Ведущий разделит всех на ${formation.teamCount} ${plural(formation.teamCount, "команду", "команды", "команд")} случайно — ${seats}.`;
+}
+
+/** Самостоятельный выбор существующей команды в лобби. */
+export function canChooseTeam(formation: Pick<TeamFormation, "mode" | "distributed">): boolean {
+  return formation.mode === "self" || (formation.mode === "randomCaptains" && formation.distributed);
 }
 
 /** Можно ли создать ещё одну команду («Сами»): лимит команд не исчерпан. */

@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
+  <meta name="joyrest-build" content="">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Прогресс JoyRest</title>
   <style>
@@ -310,16 +311,8 @@
     for (const { name, version, url, note, live } of data.environments) {
       const card = node(url ? "a" : "div", name, byId("environments"));
       if (url) card.href = url;
-      const label = node("span", version + " · " + note, card);
-      if (live && location.hostname === "test.games.joy-rest.ru") {
-        fetch("/health", { cache: "no-store" })
-          .then((response) => response.ok ? response.json() : null)
-          .then((health) => {
-            if (health?.ok && /^[a-f0-9]{8,40}$/.test(health.version)) {
-              label.textContent = health.version.slice(0, 8) + " · " + note;
-            }
-          }).catch(() => undefined);
-      }
+      const build = live ? document.querySelector('meta[name="joyrest-build"]').content : "";
+      node("span", (build || version) + " · " + note, card);
     }
 
     for (const { state, title, result, next, url } of data.checks) {

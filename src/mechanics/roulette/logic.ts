@@ -433,6 +433,7 @@ export function planWheel(session: Session, content: RouletteContent, participan
     order: status.queue,
     played: {},
     log: [],
+    effects: [],
     turn: { n: 1, round: 1, team: first, extra: false },
     spin: null,
     lastRarity: {},

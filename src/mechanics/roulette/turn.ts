@@ -185,14 +185,15 @@ export function judgeTurn(session: Session, content: RouletteContent, decision: 
   return settleTurn(session, r, task, decision, answers, earned ? { [team]: earned } : {}, extra);
 }
 
-function settleTurn(session: Session, r: RouletteResult, task: RouletteTask | undefined, decision: TaskDecision, answers: readonly Answer[],
+function settleTurn(session: Session, r: RouletteResult, task: RouletteTask | undefined, decision: TaskDecision | undefined, answers: readonly Answer[],
   scores: Record<string, number>, extra = false, votes?: Record<string, number>): SessionChange {
   const team = r.turn!.team;
   const outcome = task && decision !== "removed"
-    ? scoreWithEffects(r, task, team, scores[team] ?? 0, decision, session.leaderboard[team]?.score ?? 0) : null;
+    ? scoreWithEffects(r, task, team, scores[team] ?? 0, decision ?? "accepted", session.leaderboard[team]?.score ?? 0) : null;
   const adjusted = Object.fromEntries(Object.entries(scores).map(([id, points]) => [id, roundScore(points)]));
   if (outcome && (team in scores || outcome.score !== 0)) adjusted[team] = outcome.score;
   if (outcome?.score === 0 && (scores[team] ?? 0) < 0) delete adjusted[team];
+  const verdict = decision ?? (Object.values(adjusted).some((points) => points > 0) ? "accepted" : "rejected");
   const usedEffects = outcome?.used ?? [];
   const effects = consumeEffects(cancelEffects(r.effects, session.leaderboard), usedEffects);
   if (decision === "accepted" && task?.kind === "bonus" && (task.effect !== "extraSpin" || extra)) {
@@ -202,7 +203,7 @@ function settleTurn(session: Session, r: RouletteResult, task: RouletteTask | un
     state: {
       stage: "reveal", revealed: true,
       result: { ...r, mode: "judged", effects, choosingRisk: false,
-        judged: { decision, earned: adjusted[team] ?? 0, extra, scores: adjusted, votes, usedEffects },
+        judged: { decision: verdict, earned: adjusted[team] ?? 0, extra, scores: adjusted, votes, usedEffects },
         lastRarity: task ? { ...r.lastRarity, [team]: task.rarity } : r.lastRarity,
         lastOpponents: r.opponent ? { ...r.lastOpponents, [team]: r.opponent } : r.lastOpponents },
     },
@@ -219,7 +220,7 @@ export function autoJudge(session: Session, content: RouletteContent, answers: r
   const scores = automaticTask(task) ? taskScores(task, r, session.state, order, answers, false)
     : (task.kind === "dance" || task.kind === "karaoke") && task.rate === "captains"
       ? { [r.turn.team]: ratingScore(task, r, session.state, order, answers, false) } : null;
-  return scores && settleTurn(session, r, task, Object.values(scores).some((n) => n > 0) ? "accepted" : "rejected", answers, scores);
+  return scores && settleTurn(session, r, task, undefined, answers, scores);
 }
 
 export function battlePair(session: Session, r: RouletteResult): [string, string] | null {

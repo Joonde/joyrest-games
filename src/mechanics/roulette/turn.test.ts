@@ -209,9 +209,10 @@ function bonus(id: number, kind: BonusEffect, team = "a"): TeamEffect {
 }
 
 function withEffects(session: Session, effects: TeamEffect[]): Session {
-  const turn = parseRouletteResult(session.state.result).turn!;
+  const result = parseRouletteResult(session.state.result);
+  const turn = result.turn!;
   return { ...session, state: { ...session.state, result: {
-    ...session.state.result, turn: { ...turn, n: 9 }, effects,
+    ...result, turn: { ...turn, n: 9 }, effects,
   } } };
 }
 
@@ -291,6 +292,22 @@ describe("рулетка: бонусы команды", () => {
     expect(parseRouletteResult(result.state.result).effects.map((effect) => effect.status)).toEqual(["consumed", "active"]);
   });
 
+  it("при автоматическом итоге отмечает зачёт по очкам после множителей и округления", () => {
+    const game = { ...content, themes: content.themes.map((theme) => ({
+      ...theme, tasks: theme.tasks.map((item) => ({
+        ...item, kind: "order" as const, points: 1, partial: true, options: ["а", "б", "в"],
+      })),
+    })) };
+    const answers = [answer("a", { order: [0, 2, 1] }, 10_100, 2)];
+    const shown = showTask();
+    const ordinary = apply(shown, startTurnTask(shown, game), 10_000);
+    const withBonus = withEffects(ordinary, [bonus(2, "doubleNext")]);
+    for (const [run, expected] of [[ordinary, "rejected"], [withBonus, "accepted"]] as const) {
+      const result = apply(run, autoJudge(run, game, answers), 11_000);
+      expect(parseRouletteResult(result.state.result).judged?.decision).toBe(expected);
+    }
+  });
+
   it("пересчитывает риск при зачёте похожего открытого ответа и полностью отменяет новый итог", () => {
     const shown = withEffects(showTask(), [bonus(2, "doubleOrNothing")]);
     shown.leaderboard.a!.score = 30;
@@ -313,7 +330,7 @@ describe("рулетка: бонусы команды", () => {
   it("допускает только сохранённую тему команды и списывает выбор при вращении", () => {
     const ready = withEffects(readyForSpin(), [bonus(2, "chooseTheme")]);
     ready.state.result = {
-      ...ready.state.result, sectors: ["music", "dance"],
+      ...parseRouletteResult(ready.state.result), sectors: ["music", "dance"],
       choices: { a: { themes: ["dance"], by: "captain", at: 5 }, b: { themes: ["music"], by: "captain", at: 5 } },
     };
     const game = { ...content, themes: [...content.themes, { ...content.themes[0]!, id: "dance" }] };

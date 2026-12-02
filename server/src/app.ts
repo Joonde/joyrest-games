@@ -182,7 +182,9 @@ export function buildApp(options: AppOptions): FastifyInstance {
     registerAuth(app, { ...options.auth, sql: options.sql, isSite });
     if (!lite && options.dataBackend === "server" && options.progressFile && existsSync(options.progressFile)) {
       const sql = options.sql;
-      const progress = readFileSync(options.progressFile, "utf8");
+      const build = /^[a-f0-9]{8,40}$/.test(options.version) ? options.version.slice(0, 8) : "";
+      const progress = readFileSync(options.progressFile, "utf8")
+        .replace('name="joyrest-build" content=""', `name="joyrest-build" content="${build}"`);
       app.get("/studio/progress", async (request, reply) => {
         if (request.hostname !== "test.games.joy-rest.ru") return reply.callNotFound();
         reply.header("Cache-Control", "private, no-store");

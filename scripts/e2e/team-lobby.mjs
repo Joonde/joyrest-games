@@ -852,8 +852,10 @@ async function rouletteBonusScenario(host) {
   const task = { kind: "open", id: "answer", title: "Точное слово", text: "Напишите слово", answers: ["океан"],
     rarity: "common", active: true, points: 50, seconds: 40, clip: { confetti: true } };
   const makeTheme = (id, name, tasks = [task]) => ({ id, name, active: true, tasks });
-  const content = { ...demo, rounds: 3, spinSeconds: 2, intro: false, themes: [
-    makeTheme("choice", "Тема Искр"), makeTheme("other", "Тема Комет"),
+  const content = { ...demo, rounds: 3, spinSeconds: 2, intro: false, refusePenalty: 20, themes: [
+    makeTheme("choice", "Тема Искр"), makeTheme("other", "Тема Комет", [
+      { ...task, kind: "task", id: "ordinary", title: "Задание со штрафом" },
+    ]),
     makeTheme("bonus", "Бонусная тема", [
       { ...task, id: "theme-bonus", kind: "bonus", effect: "chooseTheme", title: "Подарок команды" },
     ]),
@@ -950,7 +952,18 @@ async function rouletteBonusScenario(host) {
   ok("зал показывает конфетти после зачёта без трека и выключает его при уменьшенном движении");
   await noSideScroll(replacement.page, "рулетка с бонусом на телефоне");
 
-  await setState(9, "question", { mode: "spin", turn: { n: 5, round: 2, team: other },
+  await setState(10, "ready", { mode: "task", turn: { n: 5, round: 2, team: own },
+    spin: { id: "pass-5", themeId: "other", taskId: "ordinary", rarity: "common" },
+    effects: [{ id: 2, kind: "freePass", team: own, status: "active" }] });
+  await clickHost("Старт");
+  await clickHost("Пропустить");
+  await waitResult((r) => r?.judged?.decision === "skipped" && r.effects[0]?.status === "consumed",
+    "пропуск без штрафа потратил бонус");
+  check((await read()).leaderboard[own].score === 230, "пропуск с бонусом сохранил очки");
+  await clickHost("Назад");
+  await waitResult((r) => r?.mode === "task" && r.effects[0]?.status === "active", "Назад вернул бонус пропуска");
+
+  await setState(11, "question", { mode: "spin", turn: { n: 6, round: 2, team: other },
     effects: [{ id: 2, kind: "freePass", team: own, status: "active" },
       { id: 3, kind: "doubleNext", team: other, status: "active" }] });
   const removed = await api("DELETE", `/api/sessions/${s.id}/participants/${own}`, host.cookie);

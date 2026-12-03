@@ -297,13 +297,16 @@
 
   // ---------- события ----------
   function toEvents(ev) {
-    const t = Array.from(ev.t, Number);
+    const number = value => value == null ? NaN : Number(value);
+    const vector = value => value ? Array.from(value, number) : [NaN, NaN, NaN];
+    const t = Array.from(ev.t, number);
     const n = t.length;
     const og = [], oa = [], or_ = [];
     for (let i = 0; i < n; i++) {
-      og.push(ev.accg[i] ? [Number(ev.accg[i][0]), Number(ev.accg[i][1]), Number(ev.accg[i][2])] : [NaN, NaN, NaN]);
-      oa.push(ev.acc && ev.acc[i] ? [Number(ev.acc[i][0]), Number(ev.acc[i][1]), Number(ev.acc[i][2])] : null);
-      or_.push(ev.rot[i] ? [Number(ev.rot[i][0]), Number(ev.rot[i][1]), Number(ev.rot[i][2])] : [NaN, NaN, NaN]);
+      og.push(vector(ev.accg[i]));
+      const acc = vector(ev.acc?.[i]);
+      oa.push(finite3(acc) ? acc : null);
+      or_.push(vector(ev.rot[i]));
     }
     if (ev.acc && oa.filter((q) => q !== null).length / n < 0.5) {
       for (let i = 0; i < n; i++) oa[i] = null;
@@ -360,9 +363,15 @@
     const c = Math.max(-1, Math.min(1, dot(a, b) / ((norm(a) * norm(b)) + 1e-9)));
     return Math.acos(c) * 180 / Math.PI;
   }
-  function calibrate(evRaw, prompts = [0.0, 2.5, 5.0]) {
+  function calibrate(evRaw, prompts) {
     const ev0 = cleanEvents(toEvents(evRaw));
     const fail = (why) => ({ ok: false, why, f: [0, 1, 0], n: [0, 0, 1] });
+    const bounded = prompts !== undefined;
+    if (bounded && (!Array.isArray(prompts) || prompts.length !== 3 ||
+        prompts.some((time, i) => !Number.isFinite(time) || time < 0 || (i > 0 && time <= prompts[i - 1])))) {
+      return fail(["повреждены метки подсказок калибровки"]);
+    }
+    prompts ??= [0.0, 2.5, 5.0];
     if (ev0.t.length < 30) return fail(["телефон не присылает данные датчиков"]);
     const t = ev0.t, g = ev0.accg, r = ev0.rot;
     if (t.length < 10 || t[t.length - 1] - t[0] < 1.0) return fail(["телефон прислал слишком мало данных — повтори калибровку"]);
@@ -389,11 +398,12 @@
     for (let k = 0; k < 3; k++) {
       let found = null;
       let i = 0;
+      const deadline = bounded ? (prompts[k + 1] ?? Infinity) : Infinity;
       while (i < t.length && t[i] < Math.max(prompts[k] + 0.2, cursor)) i++;
-      while (i < t.length) {
+      while (i < t.length && t[i] < deadline) {
         if (!still[i]) { i++; continue; }
         let j = i;
-        while (j < t.length && still[j]) j++;
+        while (j < t.length && t[j] < deadline && still[j]) j++;
         if (t[j - 1] - t[i] >= 0.5) {
           const v = [0, 0, 0];
           for (let q = i; q < j; q++) { v[0] += g[q][0]; v[1] += g[q][1]; v[2] += g[q][2]; }
@@ -1025,7 +1035,7 @@
   "use strict";
   const RATE = 50;
 
-  function buildRef(song, dataRate) {
+  function buildRef(song, dataRate, dancer = 0) {
     const acc = song.acc;
     const nD = song.dancers;
     const tEnd = song.end;
@@ -1060,7 +1070,7 @@
     }
     const moves = song.cards.map((c, i) => ({
       start: c[0], end: c[1], kind: "move", scored: true,
-      gold: !!c[3], i, name: (c[2] && c[2][0]) || String(i + 1),
+      gold: !!c[3], i, name: c[2]?.[dancer] || c[2]?.[0] || String(i + 1),
     }));
     return { refs, moves };
   }
@@ -1122,16 +1132,20 @@
   for (let l = -0.35; l <= 0.7501; l += 0.05) LAGS.push(Math.round(l * 100) / 100);
 
   // гауссово сглаживание огибающей — допуск к человеческому джиттеру тайминга (σ = 0.28 с)
-  function gsmooth(a, sigma) {
+  function gsmooth(a, sigma, observed) {
     const r = Math.round(3 * sigma);
     const k = [];
-    let sum = 0;
-    for (let i = -r; i <= r; i++) { const v = Math.exp(-0.5 * i * i / (sigma * sigma)); k.push(v); sum += v; }
+    for (let i = -r; i <= r; i++) k.push(Math.exp(-0.5 * i * i / (sigma * sigma)));
     const n = a.length, out = new Array(n);
     for (let i = 0; i < n; i++) {
-      let s = 0;
-      for (let j = -r; j <= r; j++) s += k[j + r] * a[Math.min(n - 1, Math.max(0, i + j))];
-      out[i] = s / sum;
+      let s = 0, weight = 0;
+      for (let j = -r; j <= r; j++) {
+        const sample = Math.min(n - 1, Math.max(0, i + j));
+        if (!observed[sample]) continue;
+        s += k[j + r] * a[sample];
+        weight += k[j + r];
+      }
+      out[i] = weight ? s / weight : 0;
     }
     return out;
   }
@@ -1146,6 +1160,51 @@
     if (s < 1e-6) return a.map(() => 0);
     return a.map((q) => (q - m) / s);
   };
+  const MIN_COVERAGE = 0.8;
+
+  // При подборе сдвига сравниваем по сетке признаки, но покрытие берём из исходных событий.
+  function observedTimes(F, times) {
+    return times.map(x => {
+      if (x < F.t[0] - 1e-8 || x > F.t[F.t.length - 1] + 1e-8) return false;
+      let lo = 0, hi = F.t.length - 1;
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (F.t[mid] < x) lo = mid; else hi = mid;
+      }
+      return (F.valid?.[lo] && Math.abs(F.t[lo] - x) <= 0.01000001) ||
+             (F.valid?.[hi] && Math.abs(F.t[hi] - x) <= 0.01000001) || false;
+    });
+  }
+
+  const maskValues = (values, observed) => values.filter((_, i) => observed[i]);
+  const coverage = observed => observed.filter(Boolean).length / observed.length;
+
+  function observedPeaks(values, observed) {
+    const indices = [];
+    let start = 0;
+    while (start < values.length) {
+      if (!observed[start]) { start++; continue; }
+      let end = start + 1;
+      while (end < values.length && observed[end]) end++;
+      indices.push(...peaks(values.slice(start, end)).map(index => start + index));
+      start = end;
+    }
+    return indices;
+  }
+
+  function activity(F, refs, moves) {
+    const levels = [];
+    for (const move of moves) {
+      if (move.name === "держи") continue;
+      const times = refs.t50.filter(t => t >= move.start && t < move.end);
+      if (times.length < 8) continue;
+      const observed = observedTimes(F, times);
+      if (coverage(observed) >= MIN_COVERAGE) levels.push(rms(interp(F.t, F.mag, maskValues(times, observed))));
+    }
+    levels.sort((a, b) => a - b);
+    return levels.length ? Math.max(4.0, 0.45 * levels[levels.length >> 1]) : 4.0;
+  }
+
   function scoreCard(F, ref, m, opts) {
     const s = m.start, e = m.end;
     const idx = [];
@@ -1154,49 +1213,44 @@
     const tq0 = idx.map((i) => ref.t50[i]);
     if (tq0[0] < F.t[0] - 0.7 || tq0[tq0.length - 1] > F.t[F.t.length - 1] + 0.7) return null;
     const rv = idx.map((i) => ref.vert[i]), rm = idx.map((i) => ref.mag[i]);
-    // покрытие данными
-    const cover = (lag) => {
-      const tq = tq0.map((q) => q + lag);
-      let c = 0;
-      for (const x of tq) {
-        // ближайшее событие
-        let lo = 0, hi = F.t.length - 1;
-        while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (F.t[mid] < x) lo = mid; else hi = mid; }
-        const d = Math.min(Math.abs(F.t[hi] - x), Math.abs(F.t[lo] - x));
-        if (d <= 0.12) c++;
-      }
-      return c / tq.length;
+    const samples = lag => {
+      const times = tq0.map(q => q + lag);
+      const observed = observedTimes(F, times);
+      return { times, observed, coverage: coverage(observed) };
     };
     // «держи»: оценка по тишине
     if (m.name === "держи" && rms(rm) < 2.0) {
       let best = null;
       for (const lag of LAGS) {
-        if (cover(lag) < 0.8) continue;
-        const gm = interp(F.t, F.mag, tq0.map((q) => q + lag));
-        const r = rms(gm), re = rms(rm);
+        const { times, observed, coverage } = samples(lag);
+        if (coverage < MIN_COVERAGE) continue;
+        const gm = interp(F.t, F.mag, maskValues(times, observed));
+        const r = rms(gm), re = rms(maskValues(rm, observed));
         // полный балл, если рука гостя тише адаптивного порога (доля от активности записи)
         const cap = (opts && opts.holdCap) || 4.0;
         const sc = 100 * clip01((cap - r) / (cap * 0.7)) * clip01((r / (re + 0.3)));
-        if (best === null || sc > best.sc) best = { sc, lag };
+        if (best === null || sc > best.sc) best = { sc, lag, coverage };
       }
       if (!best) return { total: 0, kind: "nodata", lag: 0 };
-      return { total: best.sc, shape: best.sc, rhythm: 100, strength: 100, lag: best.lag, kind: "hold" };
+      return { total: best.sc, shape: best.sc, rhythm: 100, strength: 100, lag: best.lag, coverage: best.coverage, kind: "hold" };
     }
     // обычное движение: локальный подбор задержки
     let best = null;
     for (const lag of LAGS) {
-      if (cover(lag) < 0.8) continue;
-      const gv = interp(F.t, F.vert, tq0.map((q) => q + lag));
-      const gm = interp(F.t, F.mag, tq0.map((q) => q + lag));
+      const { times, observed, coverage } = samples(lag);
+      if (coverage < MIN_COVERAGE) continue;
+      const gv = interp(F.t, F.vert, times);
+      const gm = interp(F.t, F.mag, times);
       const SG = 14;   // 14·0.02 с = 0.28 с
-      const r = 0.6 * pearson(znorm(gsmooth(rv, SG)), znorm(gsmooth(gv, SG))) +
-                0.4 * pearson(znorm(gsmooth(rm, SG)), znorm(gsmooth(gm, SG)));
-      if (best === null || r > best.r) best = { r, lag, gm };
+      const smoothObserved = values => znorm(maskValues(gsmooth(values, SG, observed), observed));
+      const r = 0.6 * pearson(smoothObserved(rv), smoothObserved(gv)) +
+                0.4 * pearson(smoothObserved(rm), smoothObserved(gm));
+      if (best === null || r > best.r) best = { r, lag, gm, observed, coverage };
     }
     if (!best) return { total: 0, kind: "nodata", lag: 0 };
     const shape = clip01((best.r - 0.05) / 0.5) * 100;
     // ритм: F1 пиков mag
-    const rp = peaks(rm), gp = peaks(best.gm);
+    const rp = observedPeaks(rm, best.observed), gp = observedPeaks(best.gm, best.observed);
     const tol = Math.round(0.15 * RATE);
     let hit = 0;
     for (const p of rp) {
@@ -1214,14 +1268,14 @@
     const prec = gp.length ? hitg / gp.length : 0.0;
     const rhythm = (prec + recall > 0 ? 2 * prec * recall / (prec + recall) : 0) * 100;
     // сила: широкий коридор погрешности (резкость/амплитуда не наказываются)
-    const ratio = rms(best.gm) / (rms(rm) + 1e-9);
+    const ratio = rms(maskValues(best.gm, best.observed)) / (rms(maskValues(rm, best.observed)) + 1e-9);
     let strength;
     if (0.35 <= ratio && ratio <= 3.0) strength = 100.0;
     else if (ratio < 0.35) strength = clip01((ratio - 0.1) / 0.25) * 100;
     else strength = Math.max(60, Math.min(100, 100 - (ratio - 3.0) * 12));
     // итог: рисунок (нормированная корреляция) — основа; ритм — усилитель
     const total = shape * (0.65 + 0.35 * (0.7 * rhythm + 0.3 * strength) / 100);
-    return { total, shape, rhythm, strength, lag: best.lag, ratio, r: best.r, kind: "move" };
+    return { total, shape, rhythm, strength, lag: best.lag, ratio, r: best.r, coverage: best.coverage, kind: "move" };
   }
 
   // ---------- итог по записи ----------
@@ -1234,54 +1288,42 @@
       rot: rec.events.map((e) => e.rot || [NaN, NaN, NaN]),
     };
     const cal = V2.calibrate({
-      t: rec.calib_events.map((e) => e.t - t0),
+      t: rec.calib_events.map((e) => e.t - (rec.calib_prompts ? 0 : t0)),
       accg: rec.calib_events.map((e) => e.accg),
       acc: rec.calib_events.every((e) => !e.acc) ? null : rec.calib_events.map((e) => e.acc),
       rot: rec.calib_events.map((e) => e.rot),
-    });
+    }, rec.calib_prompts);
     if (!cal.ok) return { ok: false, why: cal.why };
     const F = V2.phoneFeatures(ev, "v2", cal);
     if (!F) return { ok: false, why: ["мало данных датчиков"] };
-    const { refs, moves } = buildRef(song, dataRate);
-    const d = (rec.dancer || 1) - 1;
-    const ref = refs[Math.min(d, refs.length - 1)];
-    // адаптивный порог «тишины» для «держи»: доля от медианной активности записи
-    const act = [];
-    for (const m of moves) {
-      if (m.name === "держи") continue;
-      const idx = [];
-      for (let i = 0; i < ref.t50.length; i++) if (ref.t50[i] >= m.start && ref.t50[i] < m.end) idx.push(i);
-      if (idx.length < 8) continue;
-      const tq0 = idx.map((i) => ref.t50[i]);
-      if (tq0[tq0.length - 1] > F.t[F.t.length - 1]) continue;
-      act.push(rms(interp(F.t, F.mag, tq0)));
-    }
-    act.sort((a, b) => a - b);
-    const holdCap = act.length ? Math.max(4.0, 0.45 * act[act.length >> 1]) : 4.0;
+    const d = Math.max(0, Math.min((rec.dancer || 1) - 1, song.dancers - 1));
+    const { refs, moves } = buildRef(song, dataRate, d);
+    const ref = refs[d];
+    const holdCap = activity(F, ref, moves);
     let pts = 0, scored = 0;
     const lags = [];
     const cards = moves.map((m) => {
       const x = scoreCard(F, ref, m, Object.assign({ holdCap }, opts));
       if (!x) return { t: m.start, grade: "ВНЕ ЗАПИСИ", score: null, golden: m.gold, cmd: m.name };
-      if (x.kind === "nodata") return { t: m.start, grade: "НЕТ СВЯЗИ", score: null, golden: m.gold, cmd: m.name };
+      if (x.kind === "nodata") return { t: m.start, grade: "НЕТ ДАННЫХ", score: null, golden: m.gold, cmd: m.name };
       const [g, p] = V2.grade(x.total);
       pts += p; scored++;
       if (x.kind === "move") lags.push(x.lag);
-      return { t: m.start, grade: g, score: Math.round(x.total), golden: m.gold, cmd: m.name, lag: x.lag };
+      return { t: m.start, grade: g, score: Math.round(x.total), golden: m.gold, cmd: m.name, lag: x.lag, coverage: x.coverage };
     });
     const counts = {};
     for (const [, n] of V2.GRADES) counts[n] = 0;
-    counts["НЕТ СВЯЗИ"] = 0;
+    counts["НЕТ ДАННЫХ"] = 0;
     for (const c of cards) if (counts[c.grade] !== undefined) counts[c.grade]++;
     lags.sort((a, b) => a - b);
     return {
       ok: true, points: pts, max: scored * 100, percent: scored ? Math.round(100 * pts / (scored * 100)) : 0,
-      cards, counts, flip: false, lag: lags.length ? lags[lags.length >> 1] : 0, events: [],
+      cards, counts, scored, totalCards: cards.length, flip: false, lag: lags.length ? lags[lags.length >> 1] : 0, events: [],
       info: { calib: cal, gyroOk: true },
     };
   }
 
-  root.DanceRef = { buildRef, scoreRecording, scoreCard };
+  root.DanceRef = { buildRef, scoreRecording, scoreCard, activity };
   if (typeof module !== "undefined") module.exports = root.DanceRef;
 })(typeof window !== "undefined" ? window : globalThis);
 
@@ -1289,7 +1331,7 @@
 <script>
 "use strict";
 const COLORS = [["розовый", "#ff6fb5"], ["зелёный", "#3ee08f"], ["синий", "#5aa8ff"], ["жёлтый", "#ffd23a"]];
-let DATA = null, song = null, dancer = 0, rec = null, calibRec = null, motionOn = false, wake = null, timer = null, actx = null, lastResult = null;
+let DATA = null, song = null, dancer = 0, rec = null, calibRec = null, calibPrompts = null, calibration = null, motionOn = false, wake = null, timer = null, actx = null, lastResult = null;
 const PLATFORM = new URLSearchParams(location.search);
 const PLATFORM_SESSION = PLATFORM.get("session") || "";
 const PLATFORM_TILE = PLATFORM.get("tile") || "";
@@ -1377,13 +1419,14 @@ function onMotion(e) {
     rot: r && r.alpha !== null ? [r4(r.alpha), r4(r.beta), r4(r.gamma)] : null });
 }
 
-// --- калибровка: три позы по 2,5 с, проверяем сразу ---
+// Три позы по три секунды. Записываем фактический момент показа каждой подсказки.
 $("b-start").onclick = async () => {
   try { wake = await navigator.wakeLock.request("screen"); } catch (e) {}
   events = []; phase = "calib"; phaseT0 = now();
   show("s-calib"); $("cal-why").textContent = "";
-  const PROMPTS = [0.0, 2.5, 5.0];
-  for (let k = 0; k < 3; k++) {
+  const prompts = [];
+  for (let k = 0; k < POSES.length; k++) {
+    prompts.push(r4(now() - phaseT0));
     $("cal-pose").textContent = POSES[k][0];
     $("cal-say").textContent = POSES[k][1];
     beep(660, 0.15);
@@ -1399,7 +1442,7 @@ $("b-start").onclick = async () => {
   // проверяем калибровку на собранных событиях
   phase = "idle";
   const calEv = events.filter(e => e.ph === "calib").map(strip);
-  const cal = DanceScoreV2.calibrate(toEv(calEv));
+  const cal = DanceScoreV2.calibrate(toEv(calEv), prompts);
   if (!cal.ok) {
     $("cal-why").textContent = cal.why.join(" · ") || "не получилось — попробуйте ещё раз";
     $("cal-pose").textContent = "ЕЩЁ РАЗ";
@@ -1407,6 +1450,8 @@ $("b-start").onclick = async () => {
     return;
   }
   calibRec = calEv;
+  calibPrompts = prompts;
+  calibration = cal;
   countdown();
 };
 function strip(e) { return { t: e.t, accg: e.accg, acc: e.acc, rot: e.rot }; }
@@ -1432,11 +1477,9 @@ function startDance() {
   show("s-dance");
   $("fx-points").innerHTML = "<b>0</b> очков";
   $("fx-combo").style.opacity = 0;
-  const refMoves = DanceRef.buildRef(song, DATA.rate);
+  const refMoves = DanceRef.buildRef(song, DATA.rate, dancer);
   live = { shown: new Set(), pts: 0, combo: 0, ref: refMoves.refs[Math.min(dancer, refMoves.refs.length - 1)],
-           moves: refMoves.moves, F: null, cal: null };
-  // калибровка уже пройдена — считаем её один раз
-  try { live.cal = DanceScoreV2.calibrate(toEv(calibRec)); } catch (e) { live.cal = null; }
+           moves: refMoves.moves, F: null, cal: calibration };
   timer = setInterval(tickDance, 400);
 }
 function tickDance() {
@@ -1452,26 +1495,10 @@ function tickDance() {
       const ev = toEv(dance.map(e => ({ t: e.t, accg: e.accg, acc: e.acc, rot: e.rot })));
       live.F = DanceScoreV2.phoneFeatures(ev, "v2", live.cal);
       if (live.F) {
-        if (!live.holdCap) {
-          const act = [];
-          for (const m of live.moves) {
-            if (m.name === "держи") continue;
-            const idx = [];
-            for (let i = 0; i < live.ref.t50.length; i++) if (live.ref.t50[i] >= m.start && live.ref.t50[i] < m.end) idx.push(i);
-            if (idx.length < 8) continue;
-            const tq = idx.map(i => live.ref.t50[i]);
-            if (tq[tq.length - 1] > live.F.t[live.F.t.length - 1]) continue;
-            let r = 0;
-            const gm = interpLive(live.F.t, live.F.mag, tq);
-            for (const q of gm) r += q * q;
-            act.push(Math.sqrt(r / gm.length));
-          }
-          act.sort((a, b) => a - b);
-          live.holdCap = act.length ? Math.max(4.0, 0.45 * act[act.length >> 1]) : 4.0;
-        }
+        const holdCap = (live.holdCap ??= DanceRef.activity(live.F, live.ref, live.moves));
         for (const m of live.moves) {
           if (live.shown.has(m.i) || m.start + (m.end - m.start) + 0.5 > s) continue;
-          const x = DanceRef.scoreCard(live.F, live.ref, m, { holdCap: live.holdCap });
+          const x = DanceRef.scoreCard(live.F, live.ref, m, { holdCap });
           live.shown.add(m.i);
           if (x && x.kind !== "nodata") {
             const [g, p] = DanceScoreV2.grade(x.total);
@@ -1484,20 +1511,7 @@ function tickDance() {
   }
   if (s > L) finish();
 }
-function interpLive(t, v, xq) {
-  const out = new Array(xq.length);
-  let j = 1;
-  for (let i = 0; i < xq.length; i++) {
-    const x = xq[i];
-    if (x <= t[0]) { out[i] = v[0]; continue; }
-    if (x >= t[t.length - 1]) { out[i] = v[v.length - 1]; continue; }
-    while (t[j] < x) j++;
-    while (j > 1 && t[j - 1] > x) j--;
-    const u = (x - t[j - 1]) / (t[j] - t[j - 1]);
-    out[i] = v[j - 1] + u * (v[j] - v[j - 1]);
-  }
-  return out;
-}
+
 function showFx(grade, gold) {
   const el = $("fx-grade");
   el.textContent = (gold ? "★ " : "") + grade + (gold ? " ★" : "");
@@ -1542,9 +1556,9 @@ function finish() {
   beep(440, 0.3);
   try { wake && wake.release(); } catch (e) {}
   const dance = events.filter(e => e.ph === "dance").map(strip);
-  rec = { v: 2, ua: navigator.userAgent, song: song.key, dancer: dancer + 1, made: new Date().toISOString(),
+  rec = { v: 3, ua: navigator.userAgent, song: song.key, dancer: dancer + 1, made: new Date().toISOString(),
           start: 0.0, end: r4(dance.length ? dance[dance.length - 1].t : 0),
-          calib_events: calibRec, events: dance };
+          calib_events: calibRec, calib_prompts: calibPrompts, events: dance };
   try { localStorage.setItem("tanec-last", JSON.stringify(rec)); } catch (e) {}
   result();
 }
@@ -1632,10 +1646,17 @@ function result() {
     try { R = DanceRef.scoreRecording(DanceScoreV2, rec, s, DATA.rate); }
     catch (e) { $("r-pct").textContent = "—"; $("r-info").innerHTML = '<span class="warn">' + e.message + "</span>"; return; }
     if (!R.ok) { $("r-pct").textContent = "—"; $("r-info").innerHTML = '<span class="warn">' + (R.why.join(" · ") || "не получилось") + "</span>"; return; }
+    if (!R.scored) {
+      lastResult = null;
+      $("r-pct").textContent = "—";
+      $("r-pts").textContent = `Оценено 0 из ${R.totalCards} движений`;
+      $("r-info").textContent = "Датчики не записали достаточно данных. Повторите попытку.";
+      return;
+    }
     lastResult = R;
     resultHero(); celebrate(R);
-    $("r-pts").textContent = `${R.points} очков из ${R.max} · ${R.cards.filter(c => c.score !== null).length} движений`;
-    for (const [, n] of DanceScoreV2.GRADES.concat([[0, "НЕТ СВЯЗИ"]])) {
+    $("r-pts").textContent = `${R.points} очков из ${R.max} · оценено ${R.scored} из ${R.totalCards} движений`;
+    for (const [, n] of DanceScoreV2.GRADES.concat([[0, "НЕТ ДАННЫХ"]])) {
       const el = document.createElement("div"); el.className = "g";
       el.innerHTML = `<b class="G-${n.split(" ")[0]}">${R.counts[n] || 0}</b>${n}`;
       $("r-grades").appendChild(el);

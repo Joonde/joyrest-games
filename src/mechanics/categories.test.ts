@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { categoryOf, groupByCategory } from "./categories";
 import { demoGames, mechanics } from "./registry";
+import { DEMO_STAGE_DANCE, TRACKING_DANCE } from "./stage/demo";
+import { MOTION_DANCES } from "./stage/dances";
+import { validateStage } from "./stage/validate";
 
 describe("категории библиотеки", () => {
   it("квиз с треками — музыкальный, без треков — квиз", () => {
@@ -20,6 +23,22 @@ describe("категории библиотеки", () => {
     expect(groups.reduce((n, g) => n + g.games.length, 0)).toBe(demoGames.length);
     expect(groups.find((g) => g.category.id === "music")?.games.map((g) => g.mechanic).sort()).toEqual(["lotto", "quiz"]);
   });
+
+  it("шаблон трекинга использует действующие хореографии, обычный танец остаётся в своём разделе", () => {
+    expect(TRACKING_DANCE.content.tiles.map((tile) => tile.motionSong)).toEqual(MOTION_DANCES.map((dance) => dance.key));
+    expect(validateStage(TRACKING_DANCE.content)).toEqual([]);
+    expect(categoryOf(TRACKING_DANCE)).toBe("tracking");
+    expect(categoryOf({ ...DEMO_STAGE_DANCE, mechanic: "stage" })).toBe("active");
+    const invalid = { ...TRACKING_DANCE.content, tiles: TRACKING_DANCE.content.tiles.map((tile) => ({ ...tile, motionSong: "missing" })) };
+    expect(categoryOf({ mechanic: "stage", content: invalid })).toBe("active");
+  });
+
+  it("пустой раздел для первой игры можно показать явно", () => {
+    expect(groupByCategory([])).toEqual([]);
+    const groups = groupByCategory([], ["tracking"]);
+    expect(groups.map(({ category }) => category.id)).toEqual(["tracking"]);
+    expect(groups[0]?.games).toEqual([]);
+  });
 });
 
 describe("«Популярные» над разделами", () => {
@@ -31,6 +50,7 @@ describe("«Популярные» над разделами", () => {
       g("melody", "quiz", { questions: [] }, "Узнай по нотам"),
       g("quiz", "quiz", { questions: [] }, "Квиз"),
       g("karaoke", "stage", { variant: "karaoke" }),
+      g("tracking", "stage", TRACKING_DANCE.content),
       g("dance", "stage", { variant: "dance" }),
       g("lotto", "lotto"),
       g("mafia", "mafia"),

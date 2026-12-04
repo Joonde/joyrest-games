@@ -1,6 +1,7 @@
 // Шаблоны «Танцуй как звезда» и «Караоке на поле» для «Библиотеки JoyRest»: плитки без видео — ведущий в копии
 // игры вставляет ссылки на танцевальные ролики и караоке (YouTube, VK Видео, Rutube) или выбирает файлы на ноутбуке.
 import { parseStage, type StageContent, type StageVariant } from "./content";
+import { MOTION_DANCES } from "./dances";
 
 type Row = [string, Array<[number, string, string, string]>];
 
@@ -80,3 +81,25 @@ function build(variant: StageVariant, rows: Row[]): StageContent {
 
 export const DEMO_STAGE_DANCE = { title: "Танцуй как звезда", content: build("dance", DANCE) };
 export const DEMO_STAGE_KARAOKE = { title: "Караоке на поле", content: build("karaoke", KARAOKE) };
+
+export const TRACKING_DANCE = {
+  title: "Танцуй как звезда с трекингом",
+  mechanic: "stage",
+  themeId: "dancefloor",
+  ageRating: "0+",
+  playMode: "teams",
+  content: parseStage({
+    variant: "dance",
+    categories: [{ id: "motion", title: "Танцы с телефоном" }],
+    tiles: MOTION_DANCES.map((dance, index) => ({
+      id: dance.key,
+      cat: "motion",
+      points: (index + 1) * 100,
+      kind: "perform",
+      who: `a${dance.dancers}`,
+      title: dance.title,
+      motionSong: dance.key,
+    })),
+    gift: 0,
+  }),
+} as const;

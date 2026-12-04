@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { copyOfGame, HOST_GAMES_FOLDER } from "../../core/games";
-import { errorCodeOf, gameFoldersRepo, gamesRepo, permissions, proposalsRepo, roomsAvailable, useLoad, type Game, type GameScope, type LibraryProposal, type UserProfile } from "../../data";
+import { danceAttemptsRepo, errorCodeOf, gameFoldersRepo, gamesRepo, permissions, proposalsRepo, roomsAvailable, useLoad, type Game, type GameScope, type LibraryProposal, type UserProfile } from "../../data";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Fold } from "../../components/Fold";
 import { ListSkeleton } from "../../components/Skeleton";
@@ -9,6 +9,7 @@ import { Tabs } from "../../components/Tabs";
 import { LoadFailedInline, NOT_YET_TEXT } from "../../components/Status";
 import { demoGamesNow, gameMediaIds } from "../../mechanics/registry";
 import { groupByCategory, popularGames, type CategoryId } from "../../mechanics/categories";
+import { TRACKING_DANCE } from "../../mechanics/stage/demo";
 import { DEFAULT_THEME_ID } from "../../themes/registry";
 import { GameCard } from "./GameCard";
 import { ProposalsBlock } from "./Proposals";
@@ -64,6 +65,7 @@ const INTRO: Record<GameScope, { title: string; text: string; empty: string }> =
 };
 
 export function GameList({ scope, profile, onToast }: Props) {
+  const navigate = useNavigate();
   const [state, retry, update] = useLoad(
     () => (scope === "agency" ? gamesRepo.listAgency() : gamesRepo.listPersonal(profile.uid)),
     [scope, profile.uid],
@@ -89,7 +91,21 @@ export function GameList({ scope, profile, onToast }: Props) {
   // Библиотека: принятые игры ведущих — своей папкой внизу, не по разделам форматов (решение владельца 22 октября 2026).
   const hostGames = scope === "agency" ? games.filter((g) => g.folder === HOST_GAMES_FOLDER) : [];
   const loose = foldersOn ? games.filter((g) => !(g.folder ?? "").trim()) : scope === "agency" ? games.filter((g) => g.folder !== HOST_GAMES_FOLDER) : games;
+  const trackingAvailable = scope === "agency" && danceAttemptsRepo !== null;
+  const groups = groupByCategory(loose, trackingAvailable ? ["tracking"] : []);
+  const [creatingTracking, setCreatingTracking] = useState(false);
   const [hostOpen, setHostOpen] = useState(false);
+
+  async function createTrackingGame() {
+    setCreatingTracking(true);
+    try {
+      const id = await gamesRepo.create({ ...TRACKING_DANCE, scope: "personal", ownerId: profile.uid });
+      navigate(permissions.canCreateSession(profile) ? `/studio/launch/${id}` : `/studio/games/${id}`);
+    } catch {
+      onToast("Не удалось создать игру. Проверьте интернет и попробуйте ещё раз.");
+      setCreatingTracking(false);
+    }
+  }
 
   // Владельцу на вкладке библиотеки — две странички: игры и предложения ведущих.
   const reviewing = scope === "agency" && proposalsRepo !== null && permissions.canReviewProposals(profile);
@@ -393,7 +409,7 @@ export function GameList({ scope, profile, onToast }: Props) {
       )}
       {state.status === "loading" && <ListSkeleton />}
       {state.status === "error" && <LoadFailedInline onRetry={retry} text={state.notYet ? NOT_YET_TEXT : undefined} />}
-      {state.status === "ready" && state.data.length === 0 && <p className="muted empty">{intro.empty}</p>}
+      {state.status === "ready" && state.data.length === 0 && !trackingAvailable && <p className="muted empty">{intro.empty}</p>}
       {foldersOn && state.status === "ready" && (
         <section className="card stack stack--tight" aria-label="Папки">
           <button
@@ -461,9 +477,9 @@ export function GameList({ scope, profile, onToast }: Props) {
           </ul>
         </section>
       )}
-      {state.status === "ready" && loose.length > 0 && (scope === "agency" || loose.length >= GROUP_FROM) && (
+      {state.status === "ready" && groups.length > 0 && (scope === "agency" || loose.length >= GROUP_FROM) && (
         <div className="categories" aria-label={`${intro.title}: разделы`}>
-          {groupByCategory(loose).map(({ category, games }) => {
+          {groups.map(({ category, games }) => {
             const expanded = open === category.id;
             return (
               <section key={category.id} className={expanded ? "card category is-open" : "card category"}>
@@ -475,13 +491,28 @@ export function GameList({ scope, profile, onToast }: Props) {
                     <span className="category-row__title">{category.title}</span>
                     <span className="category-row__hint">{category.hint}</span>
                   </span>
-                  <span className="category-row__count" aria-label={`игр: ${games.length}`}>
-                    {games.length}
-                  </span>
+                  {games.length > 0 && (
+                    <span className="category-row__count" aria-label={`игр: ${games.length}`}>
+                      {games.length}
+                    </span>
+                  )}
                   <span className="category-row__chevron" aria-hidden="true" />
                 </button>
                 {expanded && (
                   <ul className="cards category__games" id={`cat-${scope}-${category.id}`}>
+                    {trackingAvailable && category.id === "tracking" && (
+                      <li className="stack stack--tight">
+                        <p className="muted small">Гость калибрует телефон и танцует. Ведущий засчитывает результат в общий счёт.</p>
+                        <div className="actions">
+                          {permissions.canCreateGame(profile, "personal", profile.uid) && (
+                            <button type="button" className="btn btn--block" disabled={creatingTracking} onClick={() => void createTrackingGame()}>
+                              {creatingTracking ? "Создаём…" : "Создать танец с трекингом"}
+                            </button>
+                          )}
+                          <a className="btn btn--secondary btn--block" href="/dance/tanec_app.html">Проверить движения с телефона</a>
+                        </div>
+                      </li>
+                    )}
                     {games.map((game) => (
                       <li key={game.id}>{card(game)}</li>
                     ))}

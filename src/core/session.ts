@@ -1,3 +1,4 @@
+import { parseBefore } from "./backStack";
 import type { Answer, AnswersMark, ChangeExpect, Leaderboard, LeaderboardPatch, Session, SessionChange, SessionState } from "../data/types";
 
 /** Ручная правка очков за раз: от −100 000 до 100 000. */
@@ -37,6 +38,7 @@ export function meetsExpect(state: SessionState, expect: ChangeExpect | undefine
   if (expect.phase !== undefined && state.phase !== expect.phase) return false;
   if (expect.step !== undefined && state.step !== expect.step) return false;
   if (expect.stage !== undefined && state.stage !== expect.stage) return false;
+  if (expect.timeLimit !== undefined && state.timeLimit !== expect.timeLimit) return false;
   if (expect.slide !== undefined && (state.slide?.id ?? null) !== expect.slide) return false;
   return true;
 }
@@ -179,6 +181,24 @@ export function answersMark(step: number, answers: readonly Pick<Answer, "step" 
   return { step, count: own.length, last, sum };
 }
 
+/** Восстанавливаем серверное время предыдущего задания только из зафиксированного снимка рулетки. */
+export function restoreRouletteClock(mechanic: string | null, current: SessionState, next: SessionState): void {
+  if (mechanic !== "roulette" || current.phase !== "playing" || next.phase !== "playing" ||
+    current.stage !== "question" || next.stage !== "reveal" || next.step !== current.step - 1) return;
+  const from = current.result as Record<string, unknown> | null;
+  const to = next.result as Record<string, unknown> | null;
+  if (from?.mode !== "spin" || to?.mode !== "judged") return;
+  const previous = parseBefore(from.before);
+  const clock = previous?.result.clock as Record<string, unknown> | null | undefined;
+  if (previous?.stage !== "reveal" || previous.result.mode !== "judged" || !clock) return;
+  const { startedAt, timeLimit } = clock;
+  if (typeof startedAt !== "number" || !Number.isFinite(startedAt) || startedAt < 0 ||
+    current.startedAt === null || startedAt > current.startedAt) return;
+  if (timeLimit !== null && (typeof timeLimit !== "number" || !Number.isFinite(timeLimit) || timeLimit <= 0)) return;
+  next.startedAt = startedAt;
+  next.timeLimit = timeLimit;
+}
+
 /** Применяет запись пульта к сессии в памяти: так работает «Репетиция» без сервера. */
 export function applyChange(session: Session, change: SessionChange, now: number): Session {
   const { startedAt, ...rest } = change.state ?? {};
@@ -186,6 +206,7 @@ export function applyChange(session: Session, change: SessionChange, now: number
   // Как на сервере: игра пошла дальше — таблица «посмотреть сейчас» уходит с экрана.
   if (!("peek" in rest) && (rest.step !== undefined || rest.stage !== undefined || rest.phase !== undefined)) state.peek = null;
   if (startedAt !== undefined) state.startedAt = startedAt === "server" ? now : startedAt;
+  restoreRouletteClock(session.mechanic, session.state, state);
   const board = { ...session.leaderboard };
   for (const [pid, entry] of Object.entries(change.leaderboard ?? {})) {
     if (entry === null) delete board[pid];

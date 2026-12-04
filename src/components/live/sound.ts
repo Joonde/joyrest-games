@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
+import type { CueSound } from "../../data";
 
-// Звуки экрана зала синтезируются на месте (Web Audio): никаких файлов и загрузок.
+// Звуки экрана зала — синтез и записи через общую шину Web Audio.
 // Звук играет только на экране зала, никогда на телефонах гостей (CLAUDE.md, раздел 7).
 
 /** Набор звуков темы (`ThemeEffects.soundSet`): меняет тиканье, верный ответ и фанфары. */
@@ -687,7 +688,7 @@ export type SampleName = "dragonAttack" | "dragonHurt" | "millionaireLobby" | "s
 
 export const SAMPLES: Partial<Record<SampleName, string>> = {
   dragonAttack: "/sounds/dragon-attack-2.mp3",
-  /** Аплодисменты: пьедестал, слайд «Спасибо», кнопка пульта. */
+  /** Автоматические аплодисменты в играх, на пьедестале и слайде «Спасибо». */
   applause: "/sounds/applause-1.mp3",
   /** Перерыв: два трека по кругу с наплывом. */
   breakA: "/sounds/break-golden-hour-1.mp3",
@@ -762,24 +763,27 @@ export const BUILTIN_MUSIC = {
 export const BUILTIN_VOLUME: Partial<Record<keyof typeof BUILTIN_MUSIC, number>> = { durakTable: 0.35, thinkLow: 0.55, thinkHigh: 0.6, dragonBattle: 0.75, milBed: 0.7, lottoIntro: 0.6, boardBed: 0.2 };
 
 
-const sampleBuffers = new Map<SampleName, Promise<AudioBuffer | null>>();
+const sampleBuffers = new Map<string, Promise<AudioBuffer | null>>();
 
 function loadSample(name: SampleName): Promise<AudioBuffer | null> {
-  const cached = sampleBuffers.get(name);
+  const url = SAMPLES[name];
+  return url ? loadSampleFile(url) : Promise.resolve(null);
+}
+
+function loadSampleFile(url: string): Promise<AudioBuffer | null> {
+  const cached = sampleBuffers.get(url);
   if (cached) return cached;
   const audio = ctx;
   if (!audio) return Promise.resolve(null);
-  const url = SAMPLES[name];
-  if (!url) return Promise.resolve(null);
   const job = fetch(url)
     .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
     .then((data) => audio.decodeAudioData(data))
     .catch(() => {
       // Не скачался — в следующий раз попробуем снова.
-      sampleBuffers.delete(name);
+      sampleBuffers.delete(url);
       return null;
     });
-  sampleBuffers.set(name, job);
+  sampleBuffers.set(url, job);
   return job;
 }
 
@@ -835,8 +839,68 @@ function playSampleOr(name: SampleName, fallback: () => void): void {
   });
 }
 
-/** «Стоп»: заглушить все эффекты, что звучат сейчас (музыку — нет); следующие играют как обычно. */
+type CueEffect = Exclude<CueSound, "stop">;
+
+/** Секунды начала и конца выбраны по записям, чтобы пропустить тишину и сохранить затухание. */
+const CUE_RECORDINGS: Record<CueEffect, { url: string; start: number; end: number; volume: number }> = {
+  gong: { url: "/sounds/gong-1.mp3", start: 0, end: 6.85, volume: 0.9 },
+  drumroll: { url: "/sounds/drumroll-1.mp3", start: 0.34, end: 5.25, volume: 1 },
+  fanfare: { url: "/sounds/fanfare-1.mp3", start: 0, end: 6.35, volume: 0.9 },
+  applause: { url: "/sounds/applause-2.mp3", start: 1.1, end: 7.35, volume: 1 },
+  wrong: { url: "/sounds/error-1.mp3", start: 0.62, end: 1.78, volume: 0.44 },
+};
+
+/** Для каждой кнопки — один запуск, включая ожидание mp3. Повтор начинает этот эффект сначала. */
+const cuePlays = new Map<CueEffect, { source?: AudioBufferSourceNode }>();
+
+export function preloadCueSounds(): void {
+  for (const recording of Object.values(CUE_RECORDINGS)) void loadSampleFile(recording.url);
+}
+
+export function playCueSound(sound: CueSound): void {
+  if (sound === "stop") {
+    stopAllSounds();
+    return;
+  }
+  const audio = ctx;
+  if (!audio || !soundReady() || muted || mix.muted) return;
+  cuePlays.get(sound)?.source?.stop();
+  const play: { source?: AudioBufferSourceNode } = {};
+  cuePlays.set(sound, play);
+  const recording = CUE_RECORDINGS[sound];
+
+  void loadSampleFile(recording.url).then((buffer) => {
+    if (cuePlays.get(sound) !== play) return;
+    const duration = buffer ? Math.min(buffer.duration, recording.end) - recording.start : 0;
+    if (!buffer || duration <= 0 || !soundReady() || muted || mix.muted) {
+      cuePlays.delete(sound);
+      return;
+    }
+    const target = out();
+    if (!target) {
+      cuePlays.delete(sound);
+      return;
+    }
+    const source = audio.createBufferSource();
+    const gain = audio.createGain();
+    source.buffer = buffer;
+    gain.gain.value = recording.volume;
+    source.connect(gain).connect(target);
+    play.source = source;
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+      if (cuePlays.get(sound) === play) cuePlays.delete(sound);
+    };
+    duckMusic(duration + 0.3);
+    source.start(0, recording.start, duration);
+  });
+}
+
+/** «Стоп»: заглушить все эффекты и отменить ожидающие записи. Фоновая музыка продолжает играть. */
 export function stopAllSounds(): void {
+  for (const { source } of cuePlays.values()) source?.stop();
+  cuePlays.clear();
   stopFragment();
   if (!ctx || !effectsBus) return;
   const old = effectsBus;

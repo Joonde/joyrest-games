@@ -9,6 +9,7 @@ import {
   permissions,
   roomsAvailable,
   sessionsRepo,
+  teamLobbyAvailable,
   useLoad,
   type Game,
   type PlayMode,
@@ -21,6 +22,7 @@ import { LoadFailed, Message, Pending } from "../../components/Status";
 import { TopBar } from "../../components/TopBar";
 import { getMechanic, launchBlocked, mechanicTitle, validateGame } from "../../mechanics/registry";
 import { EVENING_MECHANIC } from "../../core/program";
+import { NO_MANAGED_TEAM_LOBBY } from "../../core/teamFormation";
 import { prepWarning, templateBlocks } from "../../core/eveningPrep";
 import { NOT_IN_EVENING, parseEvening } from "../../mechanics/evening/content";
 import { getTheme, THEME_HINTS, themesForRating, themeStyle } from "../../themes/registry";
@@ -29,6 +31,7 @@ import { BrandingPicker } from "../../components/BrandingPicker";
 import { ClientLogo } from "../../components/ClientLogo";
 import type { SessionBranding } from "../../core/branding";
 import { brandTheme } from "../../themes/branding";
+import { DEFAULT_FORMATION, TeamFormationPicker, type FormationChoice } from "../../components/TeamFormationPicker";
 
 const AGE_ORDER = ["0+", "12+", "18+"];
 
@@ -39,7 +42,11 @@ const SCREEN_MODES: Array<{ id: ScreenMode; title: string; hint: string }> = [
 
 const PLAY_MODES: Array<{ id: PlayMode; title: string; hint: string }> = [
   { id: "solo", title: "Каждый сам за себя", hint: "Каждый гость играет со своего телефона." },
-  { id: "teams", title: "Команды", hint: "Отвечает капитан, остальные видят вопрос." },
+  {
+    id: "teams",
+    title: "Команды",
+    hint: teamLobbyAvailable ? "Команды собираются в лобби; что делает каждый — зависит от задания." : "Отвечает капитан, остальные видят вопрос.",
+  },
 ];
 
 export function Launch() {
@@ -217,6 +224,9 @@ function LaunchForm({ game, profile, blocks }: { game: Game; profile: UserProfil
   const standalone = getMechanic(game.mechanic)?.standalone ?? null;
   const [themeId, setThemeId] = useState(standalone?.themeId ?? getTheme(game.themeId).id);
   const [branding, setBranding] = useState<SessionBranding | null>(null);
+  const [formation, setFormation] = useState<FormationChoice>(DEFAULT_FORMATION);
+  const lobbyMechanic = !(blocks ?? [game]).some((g) => NO_MANAGED_TEAM_LOBBY.has(g.mechanic));
+  const managed = teamLobbyAvailable && lobbyMechanic && playMode === "teams" && formation.mode !== "legacy";
   const pickBranding = useCallback((b: SessionBranding | null) => setBranding(b), []);
   const previewTheme = brandTheme(getTheme(themeId), branding);
   const [busy, setBusy] = useState(false);
@@ -229,7 +239,7 @@ function LaunchForm({ game, profile, blocks }: { game: Game; profile: UserProfil
     event.preventDefault();
     setBusy(true);
     setError(null);
-    const key = JSON.stringify([themeId, playMode, screenMode, branding]);
+    const key = JSON.stringify([themeId, playMode, screenMode, branding, managed ? formation : null]);
     const attempt = sessionId.current && sessionId.current.key === key ? sessionId.current : { id: newSessionId(), key };
     sessionId.current = attempt;
     try {
@@ -244,6 +254,9 @@ function LaunchForm({ game, profile, blocks }: { game: Game; profile: UserProfil
         playMode,
         screenMode,
         ...(branding && !standalone ? { branding } : {}),
+        ...(managed && formation.mode !== "legacy"
+          ? { teamFormation: { mode: formation.mode, teamCount: formation.teamCount, maxMembers: formation.maxMembers } }
+          : {}),
         ...(blocks
           ? { program: { title: game.title, blocks: blocks.map((g) => ({ title: g.title, mechanic: g.mechanic, gameId: g.id, snapshot: gameSnapshot(g) })) } }
           : {}),
@@ -305,6 +318,15 @@ function LaunchForm({ game, profile, blocks }: { game: Game; profile: UserProfil
             </label>
           ))}
         </fieldset>
+        {teamLobbyAvailable && lobbyMechanic && playMode === "teams" && (
+          <>
+            <TeamFormationPicker value={formation} onChange={setFormation} />
+            <p className="muted small">
+              {blocks && "Команды, капитаны и QR-код общие для всех блоков. Очки блоков складываются в итог вечера. "}
+              <Link to="/studio/guide#teams">Как провести игру с командами</Link>
+            </p>
+          </>
+        )}
         {/* У самостоятельной игры («Олимп») свой вид — выбирать оформление не нужно. */}
         {!standalone && (
           <>

@@ -15,6 +15,7 @@ export interface BuzzState {
   out: string[];
   /** Ответил верно (шаг закрыт). */
   winner: string | null;
+  authors?: Record<string, string>;
 }
 
 export const EMPTY_BUZZ: BuzzState = { order: [], current: null, out: [], winner: null };
@@ -28,7 +29,11 @@ function ids(value: unknown, max = 500): string[] {
 export function parseBuzz(raw: unknown): BuzzState {
   const d = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const id = (v: unknown) => (typeof v === "string" && ID.test(v) ? v : null);
-  return { order: ids(d.order), current: id(d.current), out: ids(d.out), winner: id(d.winner) };
+  const order = ids(d.order);
+  const authors = d.authors && typeof d.authors === "object" && !Array.isArray(d.authors)
+    ? Object.fromEntries(Object.entries(d.authors).filter(([pid, label]) => order.includes(pid) && typeof label === "string" && label.length <= 100))
+    : {};
+  return { order, current: id(d.current), out: ids(d.out), winner: id(d.winner), ...(Object.keys(authors).length ? { authors } : {}) };
 }
 
 export function isBuzz(value: unknown): boolean {
@@ -51,13 +56,15 @@ function nextSpeaker(order: string[], out: string[]): string | null {
  * Свежий порядок нажатий → состояние кнопки. Слово у того, у кого оно уже есть; если ни у кого —
  * у первого нажавшего, кто ещё не ошибся. null — менять нечего (пульт не пишет лишнего).
  */
-export function syncBuzz(buzz: BuzzState, order: string[]): BuzzState | null {
+export function syncBuzz(buzz: BuzzState, order: string[], answers: readonly Answer[] = [], step?: number): BuzzState | null {
   if (buzz.winner) return null;
   // Порядок только дополняется: пришедшее позже нажатие не обгоняет уже записанные.
   const merged = [...buzz.order, ...order.filter((pid) => !buzz.order.includes(pid))];
   const current = buzz.current && !buzz.out.includes(buzz.current) ? buzz.current : nextSpeaker(merged, buzz.out);
-  if (merged.length === buzz.order.length && current === buzz.current) return null;
-  return { ...buzz, order: merged, current };
+  const labels = answers.filter((a) => a.step === step && isBuzz(a.value) && a.buzzAuthor && order.includes(a.pid));
+  const authors = { ...buzz.authors, ...Object.fromEntries(labels.map((a) => [a.pid, a.buzzAuthor!])) };
+  if (merged.length === buzz.order.length && current === buzz.current && labels.every((a) => buzz.authors?.[a.pid] === a.buzzAuthor)) return null;
+  return { ...buzz, order: merged, current, ...(Object.keys(authors).length ? { authors } : {}) };
 }
 
 /** «Неверно»: отвечавший — «мимо», слово следующему по порядку (или кнопка снова открыта). */

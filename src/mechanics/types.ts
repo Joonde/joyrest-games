@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import type { Answer, Participant, Session, SessionChange, SessionState } from "../data/types";
+import type { Answer, Game, Participant, Session, SessionChange, SessionState } from "../data/types";
 import type { PreviewDriver } from "./preview";
 
 export interface Step {
@@ -36,6 +36,8 @@ export interface EditorProps<Content> {
   scope?: "agency" | "personal";
   /** Название игры (вечер из блоков называет по нему копии игр блоков). */
   gameTitle?: string;
+  /** Возраст из общих настроек игры. */
+  gameAgeRating?: Game["ageRating"];
   /**
    * Уйти в другую игру (вечер из блоков → конструктор игры блока): конструктор сначала дожидается, пока правки дошли до
    * сервера, как «← К играм». Нет — обычный переход.
@@ -62,6 +64,8 @@ export interface PlayerViewProps<Content, AnswerValue> extends ViewProps<Content
   /** Ответ отправляется (нет связи — ждёт в очереди). */
   sending: boolean;
   onAnswer: (value: AnswerValue) => void;
+  /** Текст, который капитан выбрал из предложений команды. */
+  suggestedText?: { text: string };
   /**
    * Режим команд: свой ответ этого телефона (не за команду) на тот же шаг — один на шаг. Так капитан
    * просит подсказку, а участники голосуют («Помощь зала» в «Миллионе на кону»). В режиме solo — нет.
@@ -134,6 +138,8 @@ export interface Mechanic<Content, AnswerValue, S extends Step = Step> {
   /** id картинок, на которые ссылается игра: копируются вместе с игрой. */
   mediaIds(content: Content): string[];
   Editor: ComponentType<EditorProps<Content>>;
+  /** Широкая страница студии для редактора с несколькими колонками. */
+  wideEditor?: boolean;
   ScreenView: ComponentType<ViewProps<Content>>;
   PlayerView: ComponentType<PlayerViewProps<Content, AnswerValue>>;
   HostControls: ComponentType<HostControlsProps<Content>>;
@@ -156,6 +162,8 @@ export interface Mechanic<Content, AnswerValue, S extends Step = Step> {
    * (лобби, перерыв, музыка момента) на её экране не играет. Музыка ведущего с пульта — как обычно.
    */
   ownMusic?: boolean;
+  /** На время медиа игры приглушить встроенную музыку и фоновый трек ведущего. */
+  takesAudio?: (session: Session, content: Content) => boolean;
   /**
    * Нарисованный фон экрана зала во время игры (Figma AI, `public/covers/art/web/<имя>.webp`), только в базовых
    * темах JoyRest — сезонные и праздничные темы остаются со своим живым фоном. null — без фона.

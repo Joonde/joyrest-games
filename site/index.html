@@ -100,9 +100,13 @@
 <!-- Витрина: куда отправить расчёт. Адрес Авито — data-avito (пусто — кнопки Авито нет). -->
 <div class="vmodal send-sheet" id="sendSheet" role="dialog" aria-modal="true" aria-labelledby="sendSheetTitle" data-avito="https://www.avito.ru/brands/ea177461b6df1ce218b27e955ac8a349" hidden>
   <div class="send-sheet__box">
-    <h3 id="sendSheetTitle">Куда отправить расчёт?</h3>
+    <h3 id="sendSheetTitle" tabindex="-1">Куда отправить расчёт?</h3>
     <p class="send-sheet__hint" id="sendSheetHint">Откроется чат с нами, расчёт уже будет в сообщении — останется нажать «Отправить».</p>
     <div class="send-name"><label for="sendName">Как к вам обращаться <span>— по желанию</span></label><input type="text" id="sendName" autocomplete="given-name" maxlength="40" placeholder="Например, Анна"></div>
+    <div class="send-inquiry" id="sendInquiryFields" hidden>
+      <div class="send-name"><label for="sendInquiryDate">Дата праздника <span>— по желанию</span></label><input type="date" id="sendInquiryDate"></div>
+      <div class="send-name"><label for="sendInquiryGuests">Число гостей <span>— по желанию</span></label><input type="number" id="sendInquiryGuests" inputmode="numeric" min="1" step="1"></div>
+    </div>
     <div class="send-sheet__actions">
       <a class="hbtn hbtn--primary" id="sendWa" href="#" target="_blank" rel="noopener">WhatsApp</a>
       <a class="hbtn hbtn--secondary" id="sendTg" href="https://t.me/+79857822689" target="_blank" rel="noopener">Telegram</a>
@@ -193,11 +197,11 @@
       </span></span>
     </a>
     <nav class="nav-links" aria-label="Разделы сайта">
-      <a href="#prices">Пакеты и цены</a>
-      <a href="#games">Игры</a>
-      <a href="#platform">Платформа</a>
-      <a href="#terms">Условия</a>
-      <a href="#faq">Вопросы</a>
+      <a class="nav-season" href="#new-year">Новый год</a>
+      <a href="#prices">Программы и цены</a>
+      <a href="#look">Как это выглядит</a>
+      <a href="#hosts">Ведущие</a>
+      <a href="#contact">Контакты</a>
     </nav>
     <div class="header-actions">
       <button type="button" class="joy-hbtn" data-joy-open aria-controls="joyPanel" aria-label="Спросить помощника Джой"><span class="joy-av joy-av--head" aria-hidden="true"><img class="joy-av__f joy-av__f--base" src="img/joy-base.webp" width="240" height="240" decoding="async" alt=""><img class="joy-av__f joy-av__f--blink" src="img/joy-blink.webp" width="240" height="240" decoding="async" alt=""></span><span class="joy-hbtn__text" aria-hidden="true">Спросить Джой</span></button>
@@ -212,6 +216,7 @@
     </div>
   </div>
   <div class="mobile-panel" id="mobilePanel">
+    <a class="nav-season" href="#new-year">Новый год</a>
     <a href="#prices">Пакеты и цены</a>
     <a href="#look">Как это выглядит</a>
     <a href="#games">Игры</a>
@@ -243,93 +248,149 @@
     </div>
     <div class="wrap hero__grid">
       <div class="hero__main">
-        <!-- Эмблема из public/brand (встраивает сборка). Цвет — фирменный градиент под маской
-             формы эмблемы (--emblem-mask, файл делает scripts/build-site.ts), блик и наклон —
-             только transform/opacity; «уменьшить движение» — статично (css/style.css, js/script.js). -->
-        <div class="emblem" aria-hidden="true" style="--emblem-mask: url(/img/joyrest-emblem-mask.svg)">
-          <span class="emblem-glow"></span>
-          <div class="emblem-tilt">
-            <span class="emblem-svg" data-brand-svg="joyrest-emblem"></span>
-            <span class="emblem-paint"><span class="emblem-gradient"></span><span class="emblem-glint"></span></span>
+        <div class="hero__signature">
+          <div class="hero__mark">
+            <!-- Эмблема из public/brand (встраивает сборка). Цвет — фирменный градиент под маской
+                 формы эмблемы (--emblem-mask, файл делает scripts/build-site.ts), блик и наклон —
+                 только transform/opacity; «уменьшить движение» — статично (css/style.css, js/script.js). -->
+            <div class="emblem" aria-hidden="true" style="--emblem-mask: url(/img/joyrest-emblem-mask.svg)">
+              <span class="emblem-glow"></span>
+              <div class="emblem-tilt">
+                <span class="emblem-svg" data-brand-svg="joyrest-emblem"></span>
+                <span class="emblem-paint"><span class="emblem-gradient"></span><span class="emblem-glint"></span></span>
+              </div>
+            </div>
+            <!-- «Медальон» (решение владельца 14 октября 2026): русская пара строк под JOYREST · EVENTS & EXPERIENCES — та же
+                 ширина и высота букв (координаты эмблемы, viewBox 1000), черта со звёздочкой и нижняя дуга замыкают арку в круг. -->
+            <svg class="emblem-ru" viewBox="0 0 1000 287" role="img" aria-label="ДжойРест — праздники и впечатления">
+              <defs><linearGradient id="emblemRuGrad" gradientUnits="userSpaceOnUse" x1="150" y1="0" x2="850" y2="287">
+                <stop offset="0" class="emblem-ru__s1"/><stop offset=".35" class="emblem-ru__s2"/><stop offset=".65" class="emblem-ru__s3"/><stop offset="1" class="emblem-ru__s4"/>
+              </linearGradient></defs>
+              <g fill="url(#emblemRuGrad)" stroke="url(#emblemRuGrad)">
+                <path d="M300 12H468M532 12H700" fill="none" stroke-width="3"/>
+                <path d="M500 -2Q500 12 514 12Q500 12 500 26Q500 12 486 12Q500 12 500 -2Z" stroke="none"/>
+                <text x="203" y="105" textLength="594" lengthAdjust="spacing" stroke="none" class="emblem-ru__name">ДЖОЙРЕСТ</text>
+                <text x="245" y="163" textLength="507" lengthAdjust="spacing" stroke="none" class="emblem-ru__sub">ПРАЗДНИКИ И ВПЕЧАТЛЕНИЯ</text>
+                <path d="M215 202Q500 312 785 202" fill="none" stroke-width="4" stroke-linecap="round"/>
+                <path d="M500 239Q500 255 516 255Q500 255 500 271Q500 255 484 255Q500 255 500 239Z" stroke="none"/>
+              </g>
+            </svg>
           </div>
+          <p>Радость без хлопот</p>
         </div>
-        <!-- «Медальон» (решение владельца 14 октября 2026): русская пара строк под JOYREST · EVENTS & EXPERIENCES — та же
-             ширина и высота букв (координаты эмблемы, viewBox 1000), черта со звёздочкой и нижняя дуга замыкают арку в круг. -->
-        <svg class="emblem-ru" viewBox="0 0 1000 287" role="img" aria-label="ДжойРест — праздники и впечатления">
-          <defs><linearGradient id="emblemRuGrad" gradientUnits="userSpaceOnUse" x1="150" y1="0" x2="850" y2="287">
-            <stop offset="0" class="emblem-ru__s1"/><stop offset=".35" class="emblem-ru__s2"/><stop offset=".65" class="emblem-ru__s3"/><stop offset="1" class="emblem-ru__s4"/>
-          </linearGradient></defs>
-          <g fill="url(#emblemRuGrad)" stroke="url(#emblemRuGrad)">
-            <path d="M300 12H468M532 12H700" fill="none" stroke-width="3"/>
-            <path d="M500 -2Q500 12 514 12Q500 12 500 26Q500 12 486 12Q500 12 500 -2Z" stroke="none"/>
-            <text x="203" y="105" textLength="594" lengthAdjust="spacing" stroke="none" class="emblem-ru__name">ДЖОЙРЕСТ</text>
-            <text x="245" y="163" textLength="507" lengthAdjust="spacing" stroke="none" class="emblem-ru__sub">ПРАЗДНИКИ И ВПЕЧАТЛЕНИЯ</text>
-            <path d="M215 202Q500 312 785 202" fill="none" stroke-width="4" stroke-linecap="round"/>
-            <path d="M500 239Q500 255 516 255Q500 255 500 271Q500 255 484 255Q500 255 500 239Z" stroke="none"/>
-          </g>
-        </svg>
-        <h1><span class="word">Радость</span> <span class="word word--2 shine">без хлопот</span></h1>
-        <div class="ornament" aria-hidden="true"><span>✦</span></div>
-        <p class="lead" data-needs="dj music venue"><b>JoyRest</b> берёт на себя организацию праздника целиком, если это вам необходимо: площадку, ведущего, диджея и музыкантов подбираем под ваш формат и бюджет — вам остаётся только прийти и радоваться.</p>
-        <p class="lead" data-unless="dj music venue"><b>JoyRest</b> берёт на себя программу вашего праздника: ведущий, квизы, викторины и интерактивные игры-шоу под ваш формат — вам остаётся только прийти и радоваться.</p>
+        <h1><span>Ведущий и игры</span> <em>на ваш праздник</em></h1>
+        <p class="lead" data-unless="dj music venue">Квизы, музыкальное лото и игры в формате телешоу для корпоративов и дней рождения в Москве и Подмосковье.</p>
+        <p class="lead" data-needs="dj music venue">JoyRest берёт на себя организацию праздника целиком: площадку, ведущего, диджея и музыкантов подбираем под ваш формат и бюджет.</p>
+        <div class="hero__price">
+          <strong>от 14 900 ₽</strong>
+          <div>Игровой вечер<small>до 15 гостей в будни<br>с опытным ведущим</small></div>
+        </div>
         <div class="hero__ctas">
-          <a href="#contact" class="btn btn--primary" data-focus-target="name">Оставить заявку</a>
-          <a href="#calculator" class="btn btn--outline">Рассчитать за минуту</a>
-        </div>
-        <ul class="hero__points">
-          <li>Цена — сразу, без звонка менеджеру</li>
-          <li>Гости играют со своих телефонов, без бланков</li>
-        </ul>
-        <nav class="route" aria-label="Что на этой странице">
-          <p class="route__title">Что на странице — листайте вниз по порядку</p>
-          <ol class="route__list">
-            <li><a href="#prices"><b>1</b>Пакеты и цены</a></li>
-            <li><a href="#look"><b>2</b>Как это выглядит</a></li>
-            <li><a href="#games"><b>3</b>Игры</a></li>
-            <li><a href="#platform"><b>4</b>Как играют гости</a></li>
-            <li><a href="#calculator"><b>5</b>Свой вечер</a></li>
-            <li><a href="#hosts"><b>6</b>Ведущие</a></li>
-            <li><a href="#terms"><b>7</b>Условия</a></li>
-            <li><a href="#process"><b>8</b>Как заказать</a></li>
-            <li><a href="#faq"><b>9</b>Вопросы</a></li>
-            <li><a href="#reviews"><b>10</b>Отзывы и Telegram</a></li>
-            <li><a href="#contact"><b>11</b>Связаться</a></li>
-          </ol>
-        </nav>
-      </div>
-      <div class="hero__side glass">
-        <p class="side-label">Организуем</p>
-        <div class="tiles">
-          <a href="#contact" class="tile" data-event-type="Корпоратив"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 012-2h4a2 2 0 012 2v2M3 12h18"/></svg><span>Корпоративы</span></a>
-          <a href="#contact" class="tile" data-event-type="День рождения"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M4 21h16M5 21v-7h14v7M5 17c2 1.3 3.5 1.3 5 0s3-1.3 5 0 3 1.3 4 0M12 14V9M12 9c-1.2 0-1.8-1-1.2-2.2L12 4.5l1.2 2.3C13.8 8 13.2 9 12 9z"/></svg><span>Дни рождения</span></a>
-          <a href="#contact" class="tile" data-event-type="Частное событие"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M12 3l2.5 5.3 5.8.7-4.3 4 1.1 5.7L12 16l-5.1 2.7L8 13l-4.3-4 5.8-.7z"/></svg><span>Частные события</span></a>
-          <div class="tile tile--soon" aria-label="Свадьбы — скоро"><span class="soon-badge">Скоро</span><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="9" cy="14" r="5"/><circle cx="15" cy="14" r="5"/><path d="M10 4l2 2.5L14 4"/></svg><span>Свадьбы</span></div>
-          <a href="#games" class="tile tile--wide"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg><span>Квизы, «Ставка на знания», Мафия, Убежище, танцы и другие игры</span></a>
-        </div>
-        <div class="side-stat">
-          <div class="side-stat__num">В течение дня</div>
-          <div class="side-label" data-needs="venue">ответим на заявку и пришлём варианты площадки и подрядчиков</div>
-          <div class="side-label" data-unless="venue">ответим на заявку и предложим программу</div>
+          <a href="#calculator" class="btn btn--primary">Рассчитать стоимость</a>
+          <a href="#new-year" class="home-text-action">Новогодние программы <span aria-hidden="true">↓</span></a>
         </div>
       </div>
+      <figure class="hero__photo">
+        <img src="img/moment-host.webp" alt="Ведущий с микрофоном и гости за праздничным столом" width="1280" height="852" fetchpriority="high">
+        <figcaption><a href="#look"><span aria-hidden="true">▶</span> Как проходят наши вечера</a></figcaption>
+      </figure>
     </div>
   </section>
 
-  <!-- Бегущая строка цен пакетов (опытный ведущий, будни, до 15 гостей). Вторая копия — для бесшовной прокрутки. -->
-  <div class="ticker" aria-label="Цены пакетов">
-    <div class="ticker__in">
-      <span class="ticker__item">Игровой вечер <b>от 14 900 ₽</b><span class="ticker__star">✦</span></span><span class="ticker__item">Квиз <b>от 19 900 ₽</b><span class="ticker__star">✦</span></span><span class="ticker__item">Шоу-вечер <b>от 22 900 ₽</b><span class="ticker__star">✦</span></span><span class="ticker__item">Музыкальный <b>от 19 900 ₽</b><span class="ticker__star">✦</span></span><span class="ticker__item">Танцевальный <b>от 19 900 ₽</b><span class="ticker__star">✦</span></span><span class="ticker__item">Активные настолки <b>от 21 400 ₽</b><span class="ticker__star">✦</span></span><span class="ticker__item">Под ключ <b>от 30 000 ₽</b><span class="ticker__star">✦</span></span><span class="ticker__item">Гости играют с телефонов — без приложений<span class="ticker__star">✦</span></span>
-      <span class="ticker__item" aria-hidden="true">Игровой вечер <b>от 14 900 ₽</b><span class="ticker__star">✦</span></span><span class="ticker__item" aria-hidden="true">Квиз <b>от 19 900 ₽</b><span class="ticker__star">✦</span></span><span class="ticker__item" aria-hidden="true">Шоу-вечер <b>от 22 900 ₽</b><span class="ticker__star">✦</span></span><span class="ticker__item" aria-hidden="true">Музыкальный <b>от 19 900 ₽</b><span class="ticker__star">✦</span></span><span class="ticker__item" aria-hidden="true">Танцевальный <b>от 19 900 ₽</b><span class="ticker__star">✦</span></span><span class="ticker__item" aria-hidden="true">Активные настолки <b>от 21 400 ₽</b><span class="ticker__star">✦</span></span><span class="ticker__item" aria-hidden="true">Под ключ <b>от 30 000 ₽</b><span class="ticker__star">✦</span></span><span class="ticker__item" aria-hidden="true">Гости играют с телефонов — без приложений<span class="ticker__star">✦</span></span>
+  <div class="home-benefits"><div class="wrap">
+    <ul class="home-benefits__list" aria-label="Преимущества JoyRest">
+      <li><span aria-hidden="true">✦</span><div><strong>Интерактивное шоу</strong><small>Игра на экране, ответы с телефонов по QR-коду. Без приложения.</small></div></li>
+      <li><span aria-hidden="true">✦</span><div><strong>Классические настолки</strong><small>Играем за столом с карточками, кубиками и реквизитом.</small></div></li>
+      <li><span aria-hidden="true">✦</span><div><strong>Ведущий и реквизит включены</strong><small>Ведущий объясняет правила и проводит программу.</small></div></li>
+      <li><span aria-hidden="true">✦</span><div><strong>Расчёт цены без звонка</strong><small>Укажите дату и число гостей. Калькулятор учтёт сезон.</small></div></li>
+    </ul>
+  </div></div>
+
+  <section id="new-year" class="home-holidays" aria-labelledby="new-year-title">
+    <div class="wrap">
+      <div class="home-garland" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="home-holidays-head">
+        <div>
+          <h2 id="new-year-title">Отмечайте Новый год с JoyRest</h2>
+          <p>Программы для корпоративов, вечеринок и детских праздников.</p>
+        </div>
+        <a class="home-text-action" href="#prices">Все программы <span aria-hidden="true">↓</span></a>
+      </div>
+      <div class="home-holiday-grid">
+        <article class="home-holiday-card">
+          <p class="home-holiday-kind">Детский формат</p>
+          <h3>Детский Новый год</h3>
+          <p>Игры с ведущим, зимние задания и танцевальная разминка.</p>
+          <div class="home-holiday-foot">
+            <strong>от 11 900 ₽ <small>уточним на вашу дату</small></strong>
+            <a href="#contact" data-event-type="Детский Новый год">Обсудить дату <span aria-hidden="true">→</span></a>
+          </div>
+        </article>
+        <article class="home-holiday-card home-holiday-feature" id="new-year-quiz">
+          <p class="home-holiday-kind">Готовый пакет · 2 часа</p>
+          <h3>Новогодний корпоратив</h3>
+          <p>Новогодний квиз с раундами про кино, музыку и традиции. Призы и медали победителям.</p>
+          <div class="home-holiday-foot">
+            <strong>25 900 ₽ <small>Базовая цена · будни, до 25 гостей</small></strong>
+            <a href="#contact" data-bundle="nyquiz">Выбрать пакет <span aria-hidden="true">→</span></a>
+          </div>
+        </article>
+        <article class="home-holiday-card" id="new-year-show">
+          <p class="home-holiday-kind">Готовый пакет · 2 часа</p>
+          <h3>Новогоднее телешоу</h3>
+          <p>«Ставка на знания» и «Миллион на кону» в праздничной редакции, мини-квиз на финал.</p>
+          <div class="home-holiday-foot">
+            <strong>27 900 ₽ <small>Базовая цена · будни, до 25 гостей</small></strong>
+            <a href="#contact" data-bundle="nyshow">Выбрать пакет <span aria-hidden="true">→</span></a>
+          </div>
+        </article>
+        <article class="home-holiday-card">
+          <p class="home-holiday-kind">Программа на вашу дату</p>
+          <h3>Танцевальный Новый год</h3>
+          <p>Танцевальное лото или батл под знакомые хиты. Гости участвуют командами.</p>
+          <div class="home-holiday-foot">
+            <a href="#calculator" data-calc-package="dance">Рассчитать стоимость <span aria-hidden="true">→</span></a>
+          </div>
+        </article>
+      </div>
+      <p class="home-holiday-note">Базовые цены корпоратива и телешоу — для будней до 25 гостей с опытным ведущим. Итог зависит от даты и числа гостей. На праздничные даты и в новогодний сезон действуют надбавки.</p>
+      <div class="home-holiday-tabletop">
+        <div>
+          <h3>Праздничные игры за столом</h3>
+          <p>Карточные игры, задания на ловкость и весёлые настолки с ведущим. Можно посвятить им весь вечер или добавить в программу между раундами шоу.</p>
+        </div>
+        <a class="home-text-action" href="#contact" data-event-type="Праздничные настолки">Обсудить настолки <span aria-hidden="true">→</span></a>
+      </div>
+      <div class="home-holiday-example">
+        <img src="img/moment-mafia.webp" width="1280" height="839" loading="lazy" decoding="async" alt="Ведущий и гости в масках играют в Мафию за праздничным столом">
+        <div>
+          <h3>Мафия за праздничным столом</h3>
+          <p>Ведущий даёт команду, гости в масках входят в игру. Такой формат подходит для игрового вечера за одним столом.</p>
+          <a class="home-text-action" href="#look">Смотреть фото и ролик <span aria-hidden="true">→</span></a>
+        </div>
+      </div>
+      <a class="home-text-action" href="/novogodnij-korporativ/">Подробнее о новогодних корпоративах <span aria-hidden="true">→</span></a>
     </div>
-  </div>
+  </section>
 
   <section id="prices" class="section">
     <div class="wrap">
-      <p class="eyebrow"><span class="eyebrow__n">1</span><span class="eyebrow__t">Пакеты и цены</span></p>
+      <h2>Программы и цены</h2>
+      <p class="sub">Стартовые цены программ для взрослых — для будней до 15 гостей.</p>
+      <ol class="home-prices">
+        <li><h3><a href="#contact" data-bundle="kids">День рождения ребёнка</a></h3><p>Игры с ведущим · до 10 детей · 1,5 часа</p><strong>10 900 ₽</strong></li>
+        <li class="home-prices__featured"><h3><a href="#calculator" data-calc-package="game">Игровой вечер</a></h3><p>Мафия, Убежище, Шпион</p><strong>от 14 900 ₽</strong></li>
+        <li><h3><a href="#calculator" data-calc-package="quiz">Квиз</a></h3><p>Классический или авторский</p><strong>от 19 900 ₽</strong></li>
+        <li><h3><a href="#calculator" data-calc-package="music">Музыкальный</a></h3><p>Музыкальное лото и игры с хитами</p><strong>от 19 900 ₽</strong></li>
+        <li><h3><a href="#calculator" data-calc-package="dance">Танцевальный</a></h3><p>Танцевальное лото и батлы</p><strong>от 19 900 ₽</strong></li>
+        <li><h3><a href="#calculator" data-calc-package="active">Активные настолки</a></h3><p>Бой с драконом, Шашки и другие игры</p><strong>от 21 400 ₽</strong></li>
+        <li><h3><a href="#calculator" data-calc-package="show">Шоу-вечер</a></h3><p>Игры в формате телешоу и мини-квиз</p><strong>от 22 900 ₽</strong></li>
+        <li><h3><a href="#calculator" data-calc-package="turnkey">Под ключ</a></h3><p>Свой сценарий и расширенная программа</p><strong>от 30 000 ₽</strong></li>
+      </ol>
       <!-- Готовые пакеты (решение владельца 7–8 ноября 2026): одна цена за весь пакет, дешевле той же сборки в калькуляторе.
            Цены и состав — BUNDLES в js/pricing.js (сверяет server/src/sitePricing.test.ts); «Выбрать пакет» — js/script.js. -->
-      <h2>Готовые пакеты — считать ничего не нужно</h2>
-      <p class="sub">Одна цена за весь пакет — это дешевле, чем собрать то же самое в калькуляторе. Выберите вечер и напишите нам.</p>
+      <h2 class="home-bundles-title">Готовые пакеты</h2>
+      <p class="sub">Выберите готовую программу. Стоимость на вашу дату подтвердим при бронировании.</p>
       <div class="bundles" id="packages">
         <article class="bundle bundle--hit" data-bundle-card="joyrest">
           <div class="bundle__top"><span class="bundle__tag bundle__tag--hit">Хит · фирменный</span><span class="bundle__time">≈ 2,5–3 часа</span></div>
@@ -364,7 +425,7 @@
           </div>
         </article>
         <article class="bundle" data-bundle-card="nyshow">
-          <div class="bundle__top"><span class="bundle__tag bundle__tag--ny">Новый год</span><span class="bundle__time">1,5–2 часа</span></div>
+          <div class="bundle__top"><span class="bundle__tag bundle__tag--ny">Новый год</span><span class="bundle__time">2 часа</span></div>
           <h3 class="bundle__name">Новогоднее телешоу</h3>
           <p class="bundle__sub">«Ставка на знания» и «Миллион на кону» в праздничной редакции</p>
           <ul class="bundle__list">
@@ -380,7 +441,7 @@
           </div>
         </article>
         <article class="bundle" data-bundle-card="nyquiz">
-          <div class="bundle__top"><span class="bundle__tag bundle__tag--ny">Новый год</span><span class="bundle__time">1,5–2 часа</span></div>
+          <div class="bundle__top"><span class="bundle__tag bundle__tag--ny">Новый год</span><span class="bundle__time">2 часа</span></div>
           <h3 class="bundle__name">Новогодний квиз</h3>
           <p class="bundle__sub">Вопросы про зиму, праздники и уходящий год</p>
           <ul class="bundle__list">
@@ -1216,6 +1277,8 @@
                 <option>Корпоратив</option>
                 <option>День рождения</option>
                 <option>Частное событие</option>
+                <option>Детский Новый год</option>
+                <option>Праздничные настолки</option>
               </optgroup>
               <optgroup label="Готовый пакет">
                 <option>Готовый пакет «Вечер JoyRest»</option>

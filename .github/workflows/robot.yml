@@ -59,7 +59,7 @@ jobs:
           TIMEOUT: ${{ github.event.inputs.budget && '1200000' || '600000' }}
         run: |
           GAMES="${{ github.event.inputs.games }}"
-          [ -n "$GAMES" ] || GAMES="quiz,lotto,board,hundred,checkers,dance,stage,quest,millionaire,survival,dragon,mafia,bunker,spy,durak,truth,perudo,wager,wine,story"
+          [ -n "$GAMES" ] || GAMES="quiz,lotto,board,hundred,checkers,dance,stage,quest,millionaire,survival,roulette,dragon,mafia,bunker,spy,durak,truth,perudo,wager,wine,story"
           node scripts/robot/run.mjs /tmp/robot /tmp/robot/report.json "$GAMES" | tee /tmp/robot/log.txt
           node scripts/robot/charts.mjs /tmp/robot/report.json > /tmp/robot/charts.json
           node -e '

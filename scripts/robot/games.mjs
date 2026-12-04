@@ -10,6 +10,7 @@ export const MECHANICS = {
   millionaire: { modes: ["teams", "solo"], demos: 1 },
   hundred: { modes: ["teams", "solo"], demos: 4 },
   survival: { modes: ["teams"], demos: 1 },
+  roulette: { modes: ["teams"], demos: 2, players: [3, 5] },
   dragon: { modes: ["teams"], demos: 2 },
   mafia: { modes: ["solo"], demos: 1, players: [6, 9] },
   spy: { modes: ["solo"], demos: 1, players: [5, 11] },

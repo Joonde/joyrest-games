@@ -74,11 +74,11 @@
       sub: 'Большая игра как на телевидении — игры на выбор',
       includes: ['На выбор: «Ставка на знания», «Миллион на кону» или «Что скажет большинство»', 'Можно две игры за вечер — сыграем короче', 'Экран зала и вход гостей по QR', 'Таблица итогов со ссылкой для гостей'],
       calc: { pkg: 'show', extras: [], addons: [] } },
-    { id: 'nyshow', name: 'Новогоднее телешоу', tag: 'Новый год', time: '1,5–2 часа', price: 27900,
+    { id: 'nyshow', name: 'Новогоднее телешоу', tag: 'Новый год', time: '2 часа', price: 27900,
       sub: '«Ставка на знания» и «Миллион на кону» в праздничной редакции',
       includes: ['«Ставка на знания» — новогодние темы', '«Миллион на кону» с залом', 'Мини-квиз на финал', 'Призы и медали победителям'],
       calc: { pkg: 'show', extras: [], addons: ['prize'] } },
-    { id: 'nyquiz', name: 'Новогодний квиз', tag: 'Новый год', time: '1,5–2 часа', price: 25900,
+    { id: 'nyquiz', name: 'Новогодний квиз', tag: 'Новый год', time: '2 часа', price: 25900,
       sub: 'Вопросы про зиму, праздники и уходящий год',
       includes: ['Новогодние раунды: кино, музыка, традиции', 'Классический или авторский формат', 'Призы и медали победителям', 'Таблица итогов со ссылкой для гостей'],
       calc: { pkg: 'quiz', extras: [], addons: ['prize'] } },
@@ -428,11 +428,11 @@
     var who = cleanName(name);
     var out = ['🎁 Готовый пакет JoyRest'];
     if (who) out.push('Имя: ' + who);
-    var r = calcPrice({ pkg: b.calc.pkg, tier: BUNDLE_TIER, extras: b.calc.extras, addons: b.calc.addons });
+    var duration = b.time.indexOf('–') >= 0 && b.time.indexOf('≈') !== 0 ? '≈ ' + b.time : b.time;
     var program = [b.calc.pkg].concat(b.calc.extras).map(function (id) { return pkgById(id).name; }).join(' → ');
     var addons = ADDONS.filter(function (a) { return b.calc.addons.indexOf(a.id) >= 0; }).map(function (a) { return a.label; });
     out.push(line, 'Пакет: ' + b.name, 'Программа: ' + program, 'Допы: ' + (addons.length ? addons.join(', ') : 'нет'),
-      b.compare === false ? 'Длительность: ' + b.time : 'Длительность: ≈ ' + hh(r.hours.min) + '–' + hh(r.hours.max) + ' ' + hoursWord(r.hours.max),
+      'Длительность: ' + duration,
       'Гостей: ' + (b.guests || 'до ' + TIERS[BUNDLE_TIER]));
     out.push('Что входит: ' + b.includes.join('; '));
     out.push(line, 'Цена: ' + money(b.price) + ' — опытный ведущий, будни' + (b.guests ? ', ' + b.guests : ''));

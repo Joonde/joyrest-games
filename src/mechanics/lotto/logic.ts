@@ -4,7 +4,7 @@ import { leaderboardAdditions } from "../../core/leaderboard";
 import { hasPodium, podiumBack, podiumDone } from "../../core/podium";
 import type { Answer, LeaderboardEntry, Participant, Session, SessionChange } from "../../data/types";
 import type { ScoreContext, ScoreDelta, Step } from "../types";
-import { cardCells, LOTTO_LIMITS, type LottoContent, type LottoSong, type WinRule } from "./content";
+import { cardCells, DRUM_MS, LOTTO_LIMITS, type LottoContent, type LottoSong, type WinRule } from "./content";
 
 /** Шаг лото — одна песня; на шаге принимаются заявки «Лото!». */
 export interface LottoStep extends Step {
@@ -515,4 +515,24 @@ export function lottoBack(session: Session): LottoBack | null {
 export function lottoMusicOn(m: { stage: string; inDrum: boolean; hush: number; quiet: boolean; sounded: boolean }): boolean {
   if (m.inDrum || m.hush !== 0 || m.quiet) return false;
   return m.stage === "question" || (m.stage === "reveal" && m.sounded);
+}
+
+/** Серверная проверка заявки участника, который играет в управляемой команде. */
+export function validMemberClaim(
+  content: LottoContent,
+  teamId: string,
+  state: Session["state"],
+  screenMode: string,
+  now: number,
+  value: unknown,
+): boolean {
+  if (!isClaim(value) || Object.keys(value).length !== 1) return false;
+  const result = parseLottoResult(state.result);
+  if (result.winners.includes(teamId) || result.last.includes(teamId) || state.step >= content.songs.length) return false;
+  const card = cardFor(content, teamId);
+  if (card.length !== cardCells(content) || value.marks.length > card.length || value.marks.some((mark) => !card.includes(mark))) return false;
+  const drawing = screenMode !== "none" && result.call === 0 && result.replay === 0 && state.startedAt !== null
+    && now < state.startedAt + DRUM_MS[content.drum];
+  const played = playedUpTo(content, drawing ? state.step - 1 : state.step, orderOf(content, result.order));
+  return honestClaim(card, value.marks, played, content.size, content.rule);
 }

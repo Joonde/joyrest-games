@@ -152,7 +152,7 @@ PAGES = [
             ("Когда бронировать новогодний корпоратив?",
              "Декабрьские пятницы обычно разбирают первыми, поэтому дату лучше закрепить заранее. До 9 декабря включительно новогодней надбавки нет. Бронь — предоплата 2 000 ₽, она засчитывается в стоимость."),
             ("Сколько стоит новогодний корпоратив?",
-             "Пакет «Квиз» на 1,5–2 часа — от 19 900 ₽ до 15 гостей в будний день, в пятницу–воскресенье +10%. С 10 декабря к итоговой цене прибавляется новогодняя надбавка: 10–20 декабря +20%, с 21 декабря по 1 января +35%, 31 декабря и 1 января — от 50 000 ₽. Для вашей даты и числа гостей — в калькуляторе."),
+             "Базовый квиз на 1,5–2 часа — от 19 900 ₽ для компании до 15 гостей в будни. Готовые программы с опытным ведущим для будней до 25 гостей стоят 25 900 ₽ за новогодний квиз и 27 900 ₽ за новогоднее телешоу. В пятницу–воскресенье действует надбавка 10%, с 10 по 20 декабря — новогодняя надбавка 20%, с 21 декабря по 1 января — 35%. На 31 декабря и 1 января стоимость начинается от 50 000 ₽. Итог по готовому пакету подтвердит менеджер."),
         ],
     },
     {
@@ -273,6 +273,14 @@ def ld(data: dict) -> str:
 
 def page(p: dict) -> str:
     url = f"{ORIGIN}/{p['slug']}/"
+    ready_programs = """
+      <h3 id="new-year-ready">Готовые новогодние пакеты</h3>
+      <p class="lp-note">Два часа с опытным ведущим. Базовые цены для будней до 25 гостей. Итог на вашу дату подтвердит менеджер.</p>
+      <ul class="lp-prices">
+        <li class="lp-price"><a class="lp-price__name link" href="/#new-year-quiz">Новогодний квиз</a><span class="lp-price__games">Новогодние раунды, призы и медали</span><span class="lp-price__sum">25 900 ₽</span></li>
+        <li class="lp-price"><a class="lp-price__name link" href="/#new-year-show">Новогоднее телешоу</a><span class="lp-price__games">Праздничные игры в формате телешоу, мини-квиз и призы</span><span class="lp-price__sum">27 900 ₽</span></li>
+      </ul>
+""" if p["slug"] == "novogodnij-korporativ" else ""
     faq = p["faq"] + COMMON_FAQ
     schema = ld({
         "@context": "https://schema.org",
@@ -421,7 +429,7 @@ def page(p: dict) -> str:
       <ul class="lp-prices">
 {packages}
       </ul>
-      <p><a href="/calc/" class="btn btn--primary">Посчитать для своего праздника</a></p>
+      <p><a href="/calc/" class="btn btn--primary">Посчитать для своего праздника</a></p>{ready_programs}
     </div>
   </section>
 
@@ -465,8 +473,9 @@ def page(p: dict) -> str:
 
 def sitemap() -> str:
     urls = [("", "1.0"), ("calc/", "0.8")] + [(f"{p['slug']}/", "0.9") for p in PAGES]
+    last_changed = {"": "2026-12-01", "novogodnij-korporativ/": "2026-12-01"}
     body = "\n".join(
-        f"  <url><loc>{ORIGIN}/{path}</loc><lastmod>{LASTMOD}</lastmod><priority>{prio}</priority></url>"
+        f"  <url><loc>{ORIGIN}/{path}</loc><lastmod>{last_changed.get(path, LASTMOD)}</lastmod><priority>{prio}</priority></url>"
         for path, prio in urls
     )
     return f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{body}\n</urlset>\n'

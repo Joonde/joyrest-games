@@ -676,6 +676,7 @@ export function QuizHostControls({ session, content, answers, participants, cont
                   <span className="buzz-queue__n">{i + 1}</span>
                   <span className="buzz-queue__name">
                     <NameText name={nameOf(pid)} />
+                    {buzz.authors?.[pid] && <> · {buzz.authors[pid]}</>}
                   </span>
                   <span className="buzz-queue__state">{buzz.winner === pid ? "верно" : buzz.current === pid ? "отвечает" : out ? "мимо ✕" : "ждёт"}</span>
                 </li>

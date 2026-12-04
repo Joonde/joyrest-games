@@ -10,7 +10,7 @@ import { snapshotContent } from "../core/games";
 import { rankedLeaderboard, sortedLeaderboard } from "../core/leaderboard";
 import { roundLeaderboard } from "../core/rounds";
 import { maskedName, teamNameVisible, teamOrder, teamsReveal } from "../core/teams";
-import { clock, useGuestSignIn, useSessionByCode, type Session, type SoundCue } from "../data";
+import { clock, teamLobbyRepo, useGuestSignIn, useSessionByCode, type Session, type SoundCue, type TeamLobbyPublic } from "../data";
 import { BoardView } from "../components/live/BoardView";
 import { Podium } from "../components/live/Podium";
 import { Scene } from "../components/live/Scene";
@@ -21,12 +21,13 @@ import { builtinMusicOf } from "../components/music/builtinMusic";
 import { bedControlVisible } from "../components/music/bedControl";
 import { useScreenReport } from "../components/live/screenStatus";
 import {
+  playCueSound,
   playSound,
+  preloadCueSounds,
   preloadSamples,
   setBedVolume,
   setMuted,
   setSoundSet,
-  stopAllSounds,
   unlockSound,
   useBedVolume,
   useMuted,
@@ -194,9 +195,7 @@ function useCueSound(cue: SoundCue | null | undefined): void {
     const id = cue?.id ?? null;
     if (id === last.current) return;
     last.current = id;
-    if (!cue) return;
-    if (cue.sound === "stop") stopAllSounds();
-    else playSound(cue.sound);
+    if (cue) playCueSound(cue.sound);
   }, [cue]);
 }
 
@@ -209,18 +208,24 @@ export function Screen({ session, isHost }: { session: Session; isHost: boolean 
   useTheme(session.themeId, session.branding);
   useEffect(() => setSoundSet(getTheme(session.themeId).effects?.soundSet ?? "classic"), [session.themeId]);
   useCueSound(session.state.cue);
-  // Аплодисменты — файл: качаем заранее, чтобы на пьедестале звучали сразу.
-  useEffect(() => preloadSamples(["applause"]), []);
   // Встроенная музыка момента (если ведущий не включил свою): перерыв и представление команд.
   const mechanic = getMechanic(session.mechanic);
-  const content = useMemo(() => (mechanic?.music ? mechanic.parse(snapshotContent(session.gameSnapshot)) : null), [mechanic, session.gameSnapshot]);
+  const content = useMemo(() => ((mechanic?.music || mechanic?.takesAudio) ? mechanic.parse(snapshotContent(session.gameSnapshot)) : null), [mechanic, session.gameSnapshot]);
   // Пока идёт таймер вопроса — раз в секунду пересчитать музыку момента («Миллион на кону» стихает за 10 секунд до конца).
   useServerNow(1000, session.state.stage === "question" && session.state.timeLimit !== null);
   const moment = mechanic?.music && content !== null ? mechanic.music(session, content) : null;
   // Механика со своей музыкой (`ownMusic`) — без встроенной музыки платформы.
-  const builtin = mechanic?.ownMusic ? null : builtinMusicOf(session, moment);
-  const musicBlocked = useHallMusic(session.state.music, session.state.mix, builtin);
+  const gameAudio = content !== null && mechanic?.takesAudio?.(session, content) === true;
+  const builtin = mechanic?.ownMusic || gameAudio ? null : builtinMusicOf(session, moment);
+  const music = session.state.music;
+  const background = gameAudio && music?.playing ? { ...music, playing: false } : music;
+  const musicBlocked = useHallMusic(background, session.state.mix, builtin);
   const soundReady = useSoundReady();
+  useEffect(() => {
+    if (!soundReady) return;
+    preloadSamples(["applause"]);
+    if (!mechanic?.standalone) preloadCueSounds();
+  }, [soundReady, mechanic?.standalone]);
   const muted = useMuted();
   // Таймер экрана идёт по часам сервера: смещение измеряем один раз.
   useEffect(() => {
@@ -401,10 +406,20 @@ function Lobby({ session }: { session: Session }) {
   const teams = session.playMode === "teams";
   const reveal = teamsReveal(session.state);
   const waitLabel = useWaitClock(session.createdAt);
+  // Управляемое лобби (ТЗ 8): только счётчики, без имён. Команды по-прежнему — из таблицы, которую ведёт пульт: при
+  // случайном делении они появляются целиком, после записи на сервере, а не по одной.
+  const managed = teams && session.teamFormation != null && teamLobbyRepo !== null;
+  const [lobby, setLobby] = useState<TeamLobbyPublic | null>(null);
+  useEffect(() => {
+    if (!managed || !teamLobbyRepo) return;
+    return teamLobbyRepo.watch(session.id, setLobby, () => undefined);
+  }, [managed, session.id]);
   if (teams && reveal.shown !== null) return <TeamsPresentation session={session} />;
   const board = sortedLeaderboard(session.leaderboard);
   const ordered = teams ? teamOrder(session.leaderboard) : [];
-  const phonesTotal = teams ? Object.values(reveal.sizes ?? {}).reduce((a, b) => a + b, 0) : 0;
+  const phonesTotal = managed && lobby ? lobby.joinedCount : teams ? Object.values(reveal.sizes ?? {}).reduce((a, b) => a + b, 0) : 0;
+  // «Случайно» до деления: команд ещё нет — показываем, сколько гостей ждут деления, а не «0 команд».
+  const waitingSplit = managed && lobby !== null && lobby.formation.mode !== "self" && !lobby.formation.distributed && board.length === 0;
   return (
     <main className="screen screen--lobby">
       <div className="screen__qr">
@@ -421,11 +436,19 @@ function Lobby({ session }: { session: Session }) {
       <aside className="lobby-joined" aria-label="Кто присоединился">
         <div className="lobby-joined__head">
           <span className="lobby-joined__label">Присоединились</span>
-          <span className="lobby-joined__count">{board.length}</span>
+          <span className="lobby-joined__count">{waitingSplit ? phonesTotal : board.length}</span>
           <span className="lobby-joined__sub">
-            {teams ? `${teamWord(board.length)}${phonesTotal > 0 ? ` · телефонов ${phonesTotal}` : ""}` : playerWord(board.length)} · ждём {waitLabel}
+            {waitingSplit
+              ? playerWord(phonesTotal)
+              : teams
+                ? `${teamWord(board.length)}${phonesTotal > 0 ? ` · телефонов ${phonesTotal}` : ""}`
+                : playerWord(board.length)}{" "}
+            · ждём {waitLabel}
           </span>
         </div>
+        {waitingSplit && <p className="screen-note lobby-joined__split">
+          {lobby.formation.mode === "randomCaptains" ? "Ведущий скоро выберет капитанов" : "Ведущий скоро разделит всех на команды"}
+        </p>}
         <div className={`chips lobby-joined__list${board.length > 60 ? " is-dense is-tiny" : board.length > 40 ? " is-dense" : board.length > 14 ? " is-compact" : ""}`} aria-live="polite">
           {teams
             ? ordered.map((team) => {

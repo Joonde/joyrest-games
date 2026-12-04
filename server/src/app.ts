@@ -103,10 +103,13 @@ export function parseDataBackend(value: string | undefined): DataBackend {
   return value?.trim().toLowerCase() === "server" ? "server" : "firebase";
 }
 
+function withMeta(html: string, meta: string): string {
+  return html.includes("</head>") ? html.replace("</head>", `${meta}</head>`) : meta + html;
+}
+
 /** index.html с меткой реализации слоя данных (src/data/index.ts читает её при запуске). */
 export function withDataBackend(html: string, backend: DataBackend): string {
-  const meta = `<meta name="joyrest-data" content="${backend}">`;
-  return html.includes("</head>") ? html.replace("</head>", `${meta}</head>`) : meta + html;
+  return withMeta(html, `<meta name="joyrest-data" content="${backend}">`);
 }
 
 /** Частные сети: Docker раздаёт адреса контейнерам из них. Наружу у приложения портов нет. */
@@ -220,8 +223,11 @@ export function buildApp(options: AppOptions): FastifyInstance {
   const publicDir = options.publicDir;
   if (publicDir && existsSync(join(publicDir, "index.html"))) {
     // Страница приложения собирается один раз при запуске: файл в образе не меняется.
+    const html = readFileSync(join(publicDir, "index.html"), "utf8");
+    const teamLobby = options.dataBackend === "server" && options.live?.teamLobby === true;
+    const platformHtml = teamLobby ? withMeta(html, '<meta name="joyrest-team-lobby" content="on">') : html;
     const indexHtml = withDataBackend(
-      withEdition(readFileSync(join(publicDir, "index.html"), "utf8"), options.edition ?? "agency"),
+      withEdition(platformHtml, options.edition ?? "agency"),
       options.dataBackend ?? "firebase",
     );
     const sendIndex = (reply: FastifyReply) => reply.header("Cache-Control", "no-cache").type("text/html; charset=utf-8").send(indexHtml);

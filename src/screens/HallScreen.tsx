@@ -21,12 +21,13 @@ import { builtinMusicOf } from "../components/music/builtinMusic";
 import { bedControlVisible } from "../components/music/bedControl";
 import { useScreenReport } from "../components/live/screenStatus";
 import {
+  playCueSound,
   playSound,
+  preloadCueSounds,
   preloadSamples,
   setBedVolume,
   setMuted,
   setSoundSet,
-  stopAllSounds,
   unlockSound,
   useBedVolume,
   useMuted,
@@ -194,9 +195,7 @@ function useCueSound(cue: SoundCue | null | undefined): void {
     const id = cue?.id ?? null;
     if (id === last.current) return;
     last.current = id;
-    if (!cue) return;
-    if (cue.sound === "stop") stopAllSounds();
-    else playSound(cue.sound);
+    if (cue) playCueSound(cue.sound);
   }, [cue]);
 }
 
@@ -209,8 +208,6 @@ export function Screen({ session, isHost }: { session: Session; isHost: boolean 
   useTheme(session.themeId, session.branding);
   useEffect(() => setSoundSet(getTheme(session.themeId).effects?.soundSet ?? "classic"), [session.themeId]);
   useCueSound(session.state.cue);
-  // Аплодисменты — файл: качаем заранее, чтобы на пьедестале звучали сразу.
-  useEffect(() => preloadSamples(["applause"]), []);
   // Встроенная музыка момента (если ведущий не включил свою): перерыв и представление команд.
   const mechanic = getMechanic(session.mechanic);
   const content = useMemo(() => ((mechanic?.music || mechanic?.takesAudio) ? mechanic.parse(snapshotContent(session.gameSnapshot)) : null), [mechanic, session.gameSnapshot]);
@@ -224,6 +221,11 @@ export function Screen({ session, isHost }: { session: Session; isHost: boolean 
   const background = gameAudio && music?.playing ? { ...music, playing: false } : music;
   const musicBlocked = useHallMusic(background, session.state.mix, builtin);
   const soundReady = useSoundReady();
+  useEffect(() => {
+    if (!soundReady) return;
+    preloadSamples(["applause"]);
+    if (!mechanic?.standalone) preloadCueSounds();
+  }, [soundReady, mechanic?.standalone]);
   const muted = useMuted();
   // Таймер экрана идёт по часам сервера: смещение измеряем один раз.
   useEffect(() => {

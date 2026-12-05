@@ -9,7 +9,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { setAdminPassword } from "./admin-password";
 import { buildApp } from "./app";
 import { migrate } from "./migrate";
+import { cleanupHostNotices } from "./notices";
 import { answerHoursOpen, startBot, STRANGER_TEXT, type Bot } from "./telegram";
+import type { NoticesState } from "../../src/data/types";
 
 interface Sent {
   chat: number;
@@ -578,6 +580,52 @@ describe.skipIf(!url)("бот уведомлений: каждому — сво�
     // Вернули Свету — Telegram снова подключает она сама (телефон мог смениться).
     expect((await post(`/api/users/${svetaId}/active`, owner, { active: true })).statusCode).toBe(200);
     expect(await sql`select 1 from tg_links where user_id = ${svetaId}`).toHaveLength(0);
+  });
+
+  it("скрывает и возвращает уведомления только сотруднику; новое ожидание в Telegram видно снова", async () => {
+    const account = (await post("/api/users", owner, { email: "sales-bell@example.com", name: "Менеджер" })).json();
+    expect((await post(`/api/users/${account.account.uid}/access`, owner, { role: "sales" })).statusCode).toBe(200);
+    const sales = await login("sales-bell@example.com", account.temporaryPassword);
+    await sql`insert into clients (id, name) values ('bell-client', 'Клиент колокольчика')`;
+    await sql`insert into client_contacts (id, client_id, source, created_at)
+      values ('bell-site', 'bell-client', 'site', date_trunc('milliseconds', now()) + interval '123 microseconds')`;
+    await sql`insert into tg_chats (conn_id, chat_id, client_id, waiting_since)
+      values ('bell-test', 9910, 'bell-client', now() - interval '1 hour')`;
+    const bell = async (cookie: string): Promise<NoticesState> => (await get("/api/notices", cookie)).json();
+    const hide = (cookie: string, notice: { id: string; at: number }, hidden: boolean) =>
+      post("/api/notices/hidden", cookie, { id: notice.id, at: notice.at, hidden });
+    const initial = await bell(owner);
+    const site = initial.items.find((n) => n.id === "bell-site");
+    const waiting = initial.items.find((n) => n.id === "wait-bell-client");
+    if (!site || !waiting) throw new Error("В тестовом колокольчике нет заявки или ожидания ответа");
+    expect(site).toMatchObject({ clientId: "bell-client", unread: true });
+    expect((await hide("", site, true)).statusCode).toBe(401);
+    expect((await hide(anna, site, true)).statusCode).toBe(404);
+    expect((await hide(owner, { ...site, at: site.at + 1 }, true)).statusCode).toBe(404);
+    expect((await hide(owner, site, true)).statusCode).toBe(200);
+    expect((await hide(owner, site, true)).statusCode).toBe(200);
+    const after = await bell(owner);
+    expect(after.items).not.toContainEqual(site);
+    expect(after.unread).toBe(initial.unread - 1);
+    expect(after.hidden).toContainEqual({ ...site, unread: false });
+    expect((await bell(sales)).items).toContainEqual(site);
+    expect((await hide(sales, site, false)).statusCode).toBe(200);
+    expect((await bell(owner)).hidden).toContainEqual({ ...site, unread: false });
+    expect((await hide(owner, site, false)).statusCode).toBe(200);
+    expect((await bell(owner)).items).toContainEqual(site);
+
+    expect((await hide(owner, waiting, true)).statusCode).toBe(200);
+    await sql`update notice_hidden set hidden_at = now() - interval '91 days' where notice_id = ${waiting.id}`;
+    await cleanupHostNotices(sql);
+    expect((await bell(owner)).hidden).toContainEqual({ ...waiting, unread: false });
+    expect((await bell(owner)).unread).toBe(initial.unread - 1);
+    await sql`update tg_chats set waiting_since = now() - interval '40 minutes' where conn_id = 'bell-test'`;
+    const next = await bell(owner);
+    expect(next.hidden.some((n) => n.id === waiting.id)).toBe(false);
+    expect(next.items.find((n) => n.id === waiting.id)).toMatchObject({ kind: "waiting", unread: true, at: expect.any(Number) });
+    expect(next.unread).toBe(initial.unread);
+    await cleanupHostNotices(sql);
+    expect(await sql`select 1 from notice_hidden where notice_id = ${waiting.id}`).toHaveLength(0);
   });
 });
 

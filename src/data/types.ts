@@ -970,6 +970,7 @@ export interface Notice {
 export interface NoticesState {
   unread: number;
   items: Notice[];
+  hidden: Notice[];
 }
 
 export interface ContactMatches {

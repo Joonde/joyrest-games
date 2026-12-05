@@ -1,6 +1,6 @@
 /** Колокольчик уведомлений студии на своём сервере: `/api/notices` (CLAUDE.md, раздел 3, «Уведомления в студии»). */
 import type { NoticesRepository } from "../contracts";
-import type { Notice } from "../types";
+import type { Notice, NoticesState } from "../types";
 import { api, asRecord, asText } from "./api";
 
 function parseNotice(value: unknown): Notice {
@@ -18,13 +18,24 @@ function parseNotice(value: unknown): Notice {
   };
 }
 
+function parseItems(values: unknown): Notice[] {
+  return (Array.isArray(values) ? values : []).map(parseNotice).filter((n) => n.id && (n.clientId || n.eventId || n.kind === "client"));
+}
+
+function parseState(value: unknown): NoticesState {
+  const d = asRecord(value);
+  const items = parseItems(d.items);
+  return { unread: typeof d.unread === "number" ? d.unread : items.filter((n) => n.unread).length, items, hidden: parseItems(d.hidden) };
+}
+
 export const serverNoticesRepository: NoticesRepository = {
   async load() {
-    const d = asRecord(await api("GET", "/api/notices"));
-    const items = (Array.isArray(d.items) ? d.items : []).map(parseNotice).filter((n) => n.id && (n.clientId || n.eventId || n.kind === "client"));
-    return { unread: typeof d.unread === "number" ? d.unread : items.filter((n) => n.unread).length, items };
+    return parseState(await api("GET", "/api/notices"));
   },
   async markSeen() {
     await api("POST", "/api/notices/seen", {});
+  },
+  async setHidden({ id, at }, hidden) {
+    return parseState(await api("POST", "/api/notices/hidden", { id, at, hidden }));
   },
 };

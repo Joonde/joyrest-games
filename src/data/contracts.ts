@@ -23,6 +23,7 @@ import type {
   ClientResponse,
   ClientRecord,
   ContactMatches,
+  Notice,
   NoticesState,
   EraseReport,
   TelegramStatus,
@@ -428,6 +429,7 @@ export interface NoticesRepository {
   load(): Promise<NoticesState>;
   /** Открыл колокольчик — пришедшее до этого прочитано. */
   markSeen(): Promise<void>;
+  setHidden(notice: Pick<Notice, "id" | "at">, hidden: boolean): Promise<NoticesState>;
 }
 
 export interface ClientsRepository {

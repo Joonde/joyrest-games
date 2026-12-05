@@ -240,7 +240,11 @@ describe.skipIf(!url)("командное лобби на PostgreSQL", () => {
     expect(joins.map((response) => response.statusCode).sort()).toEqual([200, 409]);
     const member = pair[joins.findIndex((response) => response.statusCode === 200)]!;
     const rejected = pair[joins.findIndex((response) => response.statusCode === 409)]!;
-    expect((await call("POST", `${path}/teams/${ownTeam}/profile`, a!.cookie, { name: "🎨 Лисы" })).statusCode).toBe(200);
+    // Автоматическое название другой команды могло совпасть с выбранным в тесте.
+    const name = "🎨 Капитанский этюд";
+    const renamed = await call("POST", `${path}/teams/${ownTeam}/profile`, a!.cookie, { name });
+    expect(renamed.statusCode, renamed.body).toBe(200);
+    expect((await rows(id)).find((row) => row.id === ownTeam)?.name).toBe(name);
     expect((await call("POST", `${path}/participants/${member.uid}/leave`, member.cookie)).statusCode).toBe(200);
     expect((await join(rejected)).statusCode).toBe(200);
     const assigned = await hostAct(id, "team-formation/auto-assign");

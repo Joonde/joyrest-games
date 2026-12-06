@@ -15,6 +15,7 @@ import { registerEvents } from "./events";
 import { registerGames, type GamesOptions } from "./games";
 import { registerClients, upsertClient } from "./clients";
 import { registerNotices } from "./notices";
+import { registerActivity } from "./activity";
 import { leadSummary, registerLead, type LeadData, type LeadOptions } from "./lead";
 import { registerTelegram, type Bot } from "./telegram";
 import { parseLinks } from "../../src/core/clients";
@@ -120,6 +121,7 @@ const IMMUTABLE = /^\/(assets|fonts|sounds)\//;
 export function buildApp(options: AppOptions): FastifyInstance {
   const app = Fastify({
     logger: { level: process.env.LOG_LEVEL ?? "info", ...(options.logStream ? { stream: options.logStream } : {}) },
+    requestIdHeader: false,
     // За Caddy: адрес гостя берём из X-Forwarded-For, но только если запрос пришёл от прокси
     // из внутренней сети. Caddy заголовок перезаписывает (Caddyfile, header_up).
     trustProxy: options.trustedProxies ?? PRIVATE_NETWORKS,
@@ -176,6 +178,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   // API платформы: вход ведущих и управление ведущими. На адресах сайта агентства — 404.
   if (options.sql) {
     const isSite = site ? site.isSite : undefined;
+    if (!lite) registerActivity(app, options.sql, options.version, isSite);
     registerAuth(app, { ...options.auth, sql: options.sql, isSite });
     registerGames(app, { ...options.games, sql: options.sql, isSite, mediaDir: options.mediaDir ?? null });
     const hub = registerLive(app, { ...options.live, sql: options.sql, isSite, brandings: !lite });

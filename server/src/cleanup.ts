@@ -10,6 +10,7 @@
  * Сессии старше 30 дней убирает admin при входе в /admin (`POST /api/sessions/cleanup`).
  */
 import { cleanupHostNotices } from "./notices";
+import { cleanupActivity } from "./activity";
 import { brandLogosInUse } from "./branding";
 import { deckPagesInUse } from "./decks";
 import { drawingsInUse } from "./drawings";
@@ -150,6 +151,12 @@ interface Log {
 /** Раз в сутки (первый раз — через 10 минут после запуска). Таймеры не держат процесс. */
 export function scheduleCleanup(sql: Sql, mediaDir: string | null, log: Log, intervalMs = DAY_MS): () => void {
   const run = async () => {
+    let activity = 0;
+    try {
+      activity = await cleanupActivity(sql);
+    } catch (error) {
+      log.warn({ reason: error instanceof Error ? error.name : "unknown" }, "activity cleanup failed");
+    }
     try {
       // Треки игр библиотеки — в общую музыку (до уборки файлов: файл остаётся у общей копии).
       const libraryGames = await promoteLibraryTracks(sql);
@@ -164,7 +171,7 @@ export function scheduleCleanup(sql: Sql, mediaDir: string | null, log: Log, int
       }
       const personal = await cleanupPersonalData(sql);
       const hostNotices = await cleanupHostNotices(sql);
-      log.info({ files, devices, sessions, libraryGames, personal, hostNotices }, "cleanup");
+      log.info({ files, devices, sessions, libraryGames, personal, hostNotices, activity }, "cleanup");
     } catch (error) {
       // Таблиц ещё нет (миграции не прошли) или нет папки — попробуем завтра.
       log.warn({ reason: error instanceof Error ? error.name : "unknown" }, "cleanup failed");

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { experienceLabel, levelTitle } from "../../core/levels";
-import { authService, calendarRepo, clientsRepo, permissions, sessionsRepo, teamRepo, tracksRepo, venuesRepo, videosRepo, finaleRepo, photosRepo, decksRepo, type AuthUser, type UserProfile } from "../../data";
+import { activityRepo, authService, calendarRepo, clientsRepo, permissions, sessionsRepo, teamRepo, tracksRepo, venuesRepo, videosRepo, finaleRepo, photosRepo, decksRepo, type AuthUser, type UserProfile } from "../../data";
 import { HostGate } from "../../components/HostGate";
 import { StudioSkeleton } from "../../components/Skeleton";
 import { Tabs, type TabItem } from "../../components/Tabs";
@@ -82,6 +82,7 @@ export function studioActions(profile: UserProfile): TopBarAction[] {
     ...(venuesRepo && permissions.canManageVenues(profile) ? [{ label: "База площадок", to: "/venues" }] : []),
     ...(venuesRepo && permissions.canShowVenueQr(profile) ? [{ label: "QR-анкеты", to: "/studio/qr" }] : []),
     ...(teamRepo ? [{ label: "Мой профиль", to: "/studio/profile" }] : []),
+    ...(activityRepo && permissions.canManageHosts(profile) ? [{ label: "Журнал действий", to: "/studio/activity" }] : []),
     // Без «Команды» (Firebase) вкладки «Инструкции» нет — инструкция ведущим остаётся в меню.
     ...(teamRepo ? [] : [{ label: "Как создавать игры", to: "/studio/editor-guide" }, { label: "Как проводить игры", to: "/studio/guide" }]),
     { label: "Пароль", to: "/studio/password" },

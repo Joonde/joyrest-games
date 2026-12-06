@@ -21,6 +21,7 @@ const ChangePassword = lazy(() =>
   import("./screens/studio/ChangePassword").then((m) => ({ default: m.ChangePassword })),
 );
 const Team = lazy(() => import("./screens/studio/Team").then((m) => ({ default: m.Team })));
+const Activity = lazy(() => import("./screens/studio/Activity").then((m) => ({ default: m.Activity })));
 const Calendar = lazy(() => import("./screens/studio/Calendar").then((m) => ({ default: m.Calendar })));
 const ReviewPage = lazy(() => import("./screens/ReviewPage").then((m) => ({ default: m.ReviewPage })));
 const PollPage = lazy(() => import("./screens/PollPage").then((m) => ({ default: m.PollPage })));
@@ -82,6 +83,7 @@ export function App() {
           {agency && (
             <>
               <Route path="/studio/team" element={<Team />} />
+              <Route path="/studio/activity" element={<Activity />} />
               <Route path="/studio/calendar" element={<Calendar />} />
               <Route path="/studio/clients" element={<Clients />} />
               <Route path="/studio/reviews" element={<Reviews />} />

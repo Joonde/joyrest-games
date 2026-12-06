@@ -1,12 +1,14 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-// Только загрузчик SDK, без остального слоя данных: общий чанк гостя остаётся лёгким.
-import { preloadData } from "./data/firebase";
+// Запуск браузерных служб без загрузки всего слоя данных.
+import { preloadData, startGameDiagnostics } from "./data/browser";
 import { applyTheme, getTheme } from "./themes/registry";
 import { studioThemeId } from "./themes/studioTheme";
 import "./fonts.css";
 import "./styles.css";
+
+startGameDiagnostics();
 
 // Тема студии этого устройства (тёмная по умолчанию или светлая); экраны игры ставят тему сессии сами.
 applyTheme(getTheme(studioThemeId()));

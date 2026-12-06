@@ -254,6 +254,13 @@ export function takeUploadSlot(request: FastifyRequest, reply: FastifyReply): bo
   return true;
 }
 
+// Для серверных событий достаточно ID. Повторно читать сеанс и передавать профиль в журнал не нужно.
+const requestAccounts = new WeakMap<FastifyRequest, string>();
+
+export function authenticatedAccount(request: FastifyRequest): string | null {
+  return requestAccounts.get(request) ?? null;
+}
+
 /** Вошедший ведущий по cookie; сеанс продлевается раз в сутки. Нет входа — null. */
 export async function sessionUser(sql: Sql, request: FastifyRequest, reply: FastifyReply, now: () => number = Date.now): Promise<SessionRow | null> {
   const token = readCookie(request.headers.cookie, SESSION_COOKIE);
@@ -268,6 +275,7 @@ export async function sessionUser(sql: Sql, request: FastifyRequest, reply: Fast
     reply.header("Set-Cookie", CLEAR_COOKIE);
     return null;
   }
+  requestAccounts.set(request, row.id);
   if (row.expires_at.getTime() - now() < SESSION_MS - REFRESH_AFTER_MS) {
     await sql`update auth_sessions set expires_at = ${new Date(now() + SESSION_MS)} where token_hash = ${row.token_hash}`;
     reply.header("Set-Cookie", sessionCookie(token, SESSION_MS));
@@ -394,6 +402,7 @@ export function registerAuth(app: FastifyInstance, options: AuthOptions): void {
       if (!user || !ok) return fail(reply, 401, "auth/invalid-credential", request, "login");
       if (!permissions.isActiveHost(actorOf(user))) return fail(reply, 403, "auth/user-disabled", request, "login");
       await startSession(reply, user.id);
+      requestAccounts.set(request, user.id);
       // Заодно убираем просроченные сеансы — без отдельного таймера.
       await sql`delete from auth_sessions where expires_at < ${new Date(time)}`;
       request.log.info({ auth: "login", result: "ok", status: 200 }, "auth");
@@ -402,7 +411,10 @@ export function registerAuth(app: FastifyInstance, options: AuthOptions): void {
 
     api.post("/api/auth/logout", routeOptions, async (request, reply) => {
       const token = readCookie(request.headers.cookie, SESSION_COOKIE);
-      if (token) await sql`delete from auth_sessions where token_hash = ${tokenHash(token)}`;
+      if (token) {
+        const [ended] = await sql<{ user_id: string; expires_at: Date }[]>`delete from auth_sessions where token_hash = ${tokenHash(token)} returning user_id, expires_at`;
+        if (ended && ended.expires_at.getTime() > now()) requestAccounts.set(request, ended.user_id);
+      }
       reply.header("Set-Cookie", CLEAR_COOKIE);
       return { ok: true };
     });

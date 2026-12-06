@@ -5,6 +5,7 @@ import type { SuggestionValue, TeamSuggestions } from "../core/teamSuggestions";
  * на свой сервер (Node.js + WebSocket) пишется новая реализация тех же интерфейсов,
  * а остальной код не меняется. Firebase-типы сюда не попадают.
  */
+import type { ActivityPage } from "../core/activity";
 import type { ProgramAction } from "../core/program";
 import type { HardwareBinding } from "../core/hardware";
 import type {
@@ -423,8 +424,12 @@ export interface EventsRepository {
   resetFeed(): Promise<string>;
 }
 
-/** База клиентов — только свой сервер и только владелец; у Firebase — null. */
-/** Колокольчик уведомлений студии (владелец и менеджер по продажам; только свой сервер). */
+/** Журнал действий студии для владельца на своём сервере. */
+export interface ActivityRepository {
+  load(filters: URLSearchParams): Promise<ActivityPage>;
+}
+
+/** Колокольчик уведомлений студии (только свой сервер). */
 export interface NoticesRepository {
   load(): Promise<NoticesState>;
   /** Открыл колокольчик — пришедшее до этого прочитано. */
@@ -432,6 +437,7 @@ export interface NoticesRepository {
   setHidden(notice: Pick<Notice, "id" | "at">, hidden: boolean): Promise<NoticesState>;
 }
 
+/** База клиентов — только свой сервер. */
 export interface ClientsRepository {
   list(archived: boolean): Promise<ClientRecord[]>;
   get(id: string): Promise<ClientDetails>;

@@ -7,6 +7,7 @@ export * as permissions from "./permissions";
 export type { Actor } from "./permissions";
 
 export {
+  activityRepo,
   answersRepo,
   audienceRepo,
   authService,

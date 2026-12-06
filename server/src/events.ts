@@ -26,6 +26,7 @@ const CLIENT_RETRY_MS = [0, 300, 1000];
 import { phoneKey, phoneKeyVariants } from "../../src/core/clients";
 import type { Bot } from "./telegram";
 import { recordHostNotice } from "./notices";
+import { markActivityPrepayment } from "./activity";
 
 export interface EventsOptions {
   sql: Sql;
@@ -461,7 +462,10 @@ export function registerEvents(app: FastifyInstance, options: EventsOptions): vo
         await bell(request, "changed", saved.hostId, saved, by);
       }
       // Предоплату отметили (при записи или позже, у мероприятия без отметки) — владельцу: колокольчик и Telegram.
-      if (markPrepaid && (existing || inserted)) await tellOwners(request, "prepaid", saved, by);
+      if (markPrepaid && (existing || inserted)) {
+        markActivityPrepayment(request);
+        await tellOwners(request, "prepaid", saved, by);
+      }
       // Клиент мероприятия — в базу клиентов (по телефону; повтор не дублирует историю). Ждём записи и при сбое
       // повторяем (17 октября 2026: раньше запись шла без ожидания — клиент мог молча не попасть в «Клиентов»).
       // Не записался и после повторов — мероприятие всё равно сохранено, а форма говорит добавить клиента вручную.

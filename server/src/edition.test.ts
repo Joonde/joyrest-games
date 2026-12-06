@@ -123,6 +123,7 @@ const AGENCY_PATHS = [
   "/api/clients",
   "/api/orders",
   "/api/notices",
+  "/api/activity",
   "/api/events?scope=upcoming",
   "/api/calendar?from=2026-01-01&to=2026-01-02",
   "/api/venues",

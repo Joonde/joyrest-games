@@ -4,6 +4,7 @@
  * на своём сервере он не скачивается, хотя модули Firebase-реализации подключены.
  */
 import type {
+  ActivityRepository,
   AnswersRepository,
   AuthService,
   ClockService,
@@ -48,6 +49,7 @@ import { participantsRepository } from "./participants";
 import { resultsRepository } from "./results";
 import { firebaseRoomsRepository } from "./rooms";
 import { serverAuthService } from "./server/auth";
+import { serverActivityRepository } from "./server/activity";
 import { serverCalendarRepository } from "./server/calendar";
 import { serverEventsRepository } from "./server/events";
 import { serverClientsRepository } from "./server/clients";
@@ -148,5 +150,6 @@ export const eventsRepo: EventsRepository | null = agency ? serverEventsReposito
 /** База клиентов — только свой сервер. */
 export const clientsRepo: ClientsRepository | null = agency ? serverClientsRepository : null;
 export const noticesRepo: NoticesRepository | null = agency ? serverNoticesRepository : null;
+export const activityRepo: ActivityRepository | null = agency ? serverActivityRepository : null;
 /** Свой Telegram для уведомлений — только свой сервер. */
 export const telegramRepo: TelegramRepository | null = agency ? serverTelegramRepository : null;

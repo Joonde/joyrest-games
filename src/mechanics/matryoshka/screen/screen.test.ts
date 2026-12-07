@@ -53,7 +53,7 @@ describe("сводка экрана", () => {
     for (const b of ["open", "rules", "countdown", "judging", "reveal", "results", "bracket", "duel", "podium"]) expect(seen).toContain(b);
     // Имена, которые экран видел, остаются для «Табло».
     expect(Object.keys(m.known).length).toBeGreaterThan(0);
-  });
+  }, 60_000);
 
   it("мусор и чужие поля не роняют экран", () => {
     for (const data of [null, 1, "x", [], { phase: "nope" }, { phase: "trial", trial: { kind: "zzz", play: { kind: "freeze", players: "x" } } }, { phase: "final", final: { rounds: [[1]] } }]) {

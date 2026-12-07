@@ -101,3 +101,17 @@ test.joy-rest.ru {
 www.joy-rest.ru {
 	redir https://joy-rest.ru{uri} permanent
 }
+
+dash.joy-rest.ru {
+	import security
+	basic_auth {
+		joy $2a$14$DShuUHsFB37z3kyW5YmNgepLnGfsLQtMSVx708bc4GR5rNXjDKV7e
+	}
+	header {
+		X-Robots-Tag "noindex, nofollow"
+	}
+	encode zstd gzip
+	reverse_proxy 172.21.0.1:8788 {
+		header_up X-Forwarded-For {remote_host}
+	}
+}

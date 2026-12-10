@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Sql } from "postgres";
 import { addDays, cleanNote, dayIndex, dayInWindow, dayOf, isKind, PER_DAY_MAX, RANGE_MAX_DAYS, todayMoscow, validTime } from "../../src/core/calendar";
-import { memberStatus, type PersonalInterval, type TeamInterval, type TeamStatusRow } from "../../src/core/agencyAvailability";
+import { memberStatus, type PersonalInterval, type TeamEventInterval, type TeamInterval, type TeamStatusRow } from "../../src/core/agencyAvailability";
 import { professionOf } from "../../src/core/professions";
 import * as permissions from "../../src/data/permissions";
 import type { AvailabilityEntry, CalendarMember } from "../../src/data/types";
@@ -161,19 +161,28 @@ export function registerCalendar(app: FastifyInstance, options: CalendarOptions)
         sql<(PersonalInterval & { uid: string })[]>`
           select user_id as uid, to_char(day, 'YYYY-MM-DD') as day, start_min as start, end_min as end, kind
           from availability where day between ${previous} and ${tomorrow}
-            and (kind in ('free', 'busy') or (kind = 'booked' and id not like 'ev-%'))`,
-        sql<(TeamInterval & { uid: string })[]>`
-          select host_id as uid, to_char(day, 'YYYY-MM-DD') as day, start_min as start, end_min as end
-          from events where day between ${previous} and ${day} and accepted_at is not null
+            and kind in ('free', 'busy', 'booked')`,
+        sql<(TeamInterval & { uid: string; accepted: boolean; completed: boolean })[]>`
+          select host_id as uid, to_char(day, 'YYYY-MM-DD') as day, start_min as start, end_min as end,
+            (accepted_at is not null) as accepted, (held is true) as completed
+          from events where day between ${previous} and ${day}
             and cancelled_at is null and declined_at is null and held is distinct from false
           order by day, start_min`,
       ]);
       const personal = intervalsByMember(intervals);
       const assigned = intervalsByMember(events);
-      const members: TeamStatusRow[] = people.map((p) => ({
-        uid: p.uid, name: p.name, avatar: p.avatar, profession: professionOf(p.profession), owner: isOwner(p.uid) || p.role === "admin",
-        ...memberStatus(personal.get(p.uid) ?? [], (assigned.get(p.uid) ?? []).map(({ day, start, end }) => ({ day, start, end })), current),
-      }));
+      const members: TeamStatusRow[] = people.map((p) => {
+        const accepted: TeamEventInterval[] = [];
+        const pending: TeamInterval[] = [];
+        for (const { day, start, end, accepted: confirmed, completed } of assigned.get(p.uid) ?? []) {
+          if (confirmed) accepted.push({ day, start, end, ...(completed ? { completed: true } : {}) });
+          else if (!completed) pending.push({ day, start, end });
+        }
+        return {
+          uid: p.uid, name: p.name, avatar: p.avatar, profession: professionOf(p.profession), owner: isOwner(p.uid) || p.role === "admin",
+          ...memberStatus(personal.get(p.uid) ?? [], accepted, current, pending),
+        };
+      });
       return { members };
     });
 

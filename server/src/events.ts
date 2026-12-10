@@ -301,7 +301,10 @@ export function registerEvents(app: FastifyInstance, options: EventsOptions): vo
       const q = (request.query ?? {}) as Record<string, unknown>;
       const at = new Date(now());
       if (q.scope === "upcoming") {
-        const rows = await sql<Row[]>`${select} where ${own(user)} and e.cancelled_at is null and e.ends_at > ${at}
+        const hostId = q.hostId;
+        if (hostId !== undefined && (typeof hostId !== "string" || !ID.test(hostId))) return fail(reply, 400, "invalid-argument");
+        const host = typeof hostId === "string" ? sql`and e.host_id = ${hostId}` : sql``;
+        const rows = await sql<Row[]>`${select} where ${own(user)} and e.cancelled_at is null and e.ends_at > ${at} ${host}
           order by e.starts_at limit ${LIST_MAX}`;
         return { events: rows.map(eventOf) };
       }

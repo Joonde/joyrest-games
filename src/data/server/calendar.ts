@@ -31,11 +31,11 @@ export const serverCalendarRepository: CalendarRepository = {
     return list(asRecord(await api("GET", `/api/calendar?${range(from, to)}`)).entries).map(parseEntry);
   },
   async team(from, to) {
-    const data = asRecord(await api("GET", `/api/calendar/team?${range(from, to)}`));
+    const data = asRecord(await api("GET", `/api/calendar/team?${range(from, to)}`, undefined, { timeoutMs: 8_000 }));
     return { members: list(data.members).map(parseMember), entries: list(data.entries).map(parseEntry) };
   },
   async teamStatus() {
-    return (await api<{ members: TeamStatusRow[] }>("GET", "/api/calendar/team/status")).members;
+    return (await api<{ members: TeamStatusRow[] }>("GET", "/api/calendar/team/status", undefined, { timeoutMs: 8_000 })).members;
   },
   async save(entry) {
     return parseEntry(await api("POST", "/api/calendar", entry));

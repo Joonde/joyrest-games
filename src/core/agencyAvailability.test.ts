@@ -21,6 +21,23 @@ describe("текущая доступность команды", () => {
     expect(memberStatus([{ ...tomorrow, kind: "busy" }], [evening], now)).toMatchObject({ status: "booked", current: true, conflict: true });
     expect(memberStatus([{ ...tomorrow, start: 120, end: 180, kind: "busy" }], [evening], now).conflict).toBe(false);
   });
+
+  it("назначение до подтверждения резервирует время и отдельно видно в дневном списке", () => {
+    const now = Date.parse("2026-12-10T12:00:00Z");
+    const personal = [{ day, start: 0, end: 1440, kind: "free" as const }];
+    expect(memberStatus(personal, [], now, [evening])).toMatchObject({ status: "free", reservedNow: false, reservations: [evening] });
+    expect(memberStatus(personal, [], Date.parse("2026-12-10T19:00:00Z"), [evening])).toMatchObject({
+      status: "busy", current: false, reservedNow: true, reservations: [evening], events: [],
+    });
+    expect(memberStatus(personal, [], Date.parse("2026-12-10T23:00:00Z"), [evening])).toMatchObject({ reservedNow: false, reservations: [] });
+  });
+
+  it("принятое событие сегодня не скрывает личную недоступность в другой части дня", () => {
+    const now = Date.parse("2026-12-10T12:00:00Z");
+    expect(memberStatus([{ day, start: 0, end: 1200, kind: "busy" }], [evening], now)).toMatchObject({
+      status: "booked", current: false, availabilityNow: "busy", conflict: false, currentBlock: { day, start: 0, end: 1200, kind: "busy" },
+    });
+  });
 });
 
 it("кадровые формы — точные копейки, явный ноль и границы года и трёх лет", () => {

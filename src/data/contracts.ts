@@ -383,7 +383,7 @@ export interface EventsRepository {
   /** Мероприятия за период (окно до 62 дней, с прошлым днём), вместе с отменёнными. */
   range(from: string, to: string): Promise<AgencyEvent[]>;
   /** Списки: предстоящие и идущие, архив (прошедшие), отменённые — до 300 последних. */
-  list(scope: "upcoming" | "past" | "cancelled"): Promise<AgencyEvent[]>;
+  list(scope: "upcoming" | "past" | "cancelled", options?: { hostId: string }): Promise<AgencyEvent[]>;
   /** Владелец: новое мероприятие или правка (id от браузера — повтор та же запись). */
   /** `expect` — версия, с которой открыли форму правки: мероприятие за это время изменил другой — ошибка `changed`. */
   /** `prepaid` — галочка «Предоплата внесена» (новое мероприятие без неё сервер не запишет), `price` — стоимость по расчёту. */

@@ -4,7 +4,7 @@
  * и время мероприятия и сразу видит, кто свободен, кто занят и кто ничего не отметил; закрепляет
  * время за ведущим («Мероприятие JoyRest» — у ведущего это время становится занятым).
  */
-import { useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   addDays,
@@ -30,7 +30,7 @@ import {
 } from "../../core/calendar";
 import { professionOf, professionTitle } from "../../core/professions";
 import { bookingId, bookingNote, eventOfBooking } from "../../core/events";
-import { calendarRepo, eventsRepo, permissions, useLoad, type AgencyEvent, type AvailabilityEntry, type AvailabilityKind, type CalendarMember, type UserProfile } from "../../data";
+import { calendarRepo, errorCodeOf, eventsRepo, permissions, useLoad, type AgencyEvent, type AvailabilityEntry, type AvailabilityKind, type CalendarMember, type UserProfile } from "../../data";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { HostGate } from "../../components/HostGate";
 import { ListSkeleton, StudioSkeleton } from "../../components/Skeleton";
@@ -62,6 +62,7 @@ function CalendarPage({ profile }: { profile: UserProfile }) {
   const [params, setParams] = useSearchParams();
   const owner = permissions.canViewTeamCalendar(profile);
   const availability = useTeamAvailability(owner);
+  const managesEvents = permissions.canManageEvents(profile) && !availability.denied;
   const asked = params.get("tab");
   const tab: Tab = asked === "events" && eventsRepo ? "events" : asked === "mine" || !owner ? "mine" : "who";
   const [toast, showToast] = useToast();
@@ -83,7 +84,9 @@ function CalendarPage({ profile }: { profile: UserProfile }) {
           )}
           <div className={owner ? "team-workspace" : undefined}>
             <div id={`calendar-panel-${tab}`} role={items.length > 1 ? "tabpanel" : undefined} className="stack">
-            {tab === "who" ? (
+            {tab === "who" && availability.denied ? (
+              <p className="muted" role="status">Календарь команды недоступен для этой учётной записи.</p>
+            ) : tab === "who" ? (
               <WhoCan
                 me={profile.uid}
                 onToast={showToast}
@@ -91,8 +94,9 @@ function CalendarPage({ profile }: { profile: UserProfile }) {
               />
             ) : tab === "events" ? (
               <Planner
-                owner={permissions.canManageEvents(profile)}
-                admin={permissions.canViewEventStats(profile)}
+                key={managesEvents ? "team" : "mine"}
+                owner={managesEvents}
+                admin={permissions.canViewEventStats(profile) && !availability.denied}
                 me={profile.uid}
                 openDraft={params.get("draft")}
                 openClient={params.get("client")}
@@ -128,10 +132,49 @@ function WhoCan({ me, onToast, onOpenDraft }: { me: string; onToast: (text: stri
     () => (calendarRepo ? calendarRepo.team(range.from, range.to) : Promise.resolve({ members: [] as CalendarMember[], entries: [] as AvailabilityEntry[] })),
     [range.from, range.to],
   );
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const [accessDenied, setAccessDenied] = useState(false);
+  const localChanges = useRef(0);
+  useEffect(() => {
+    const repo = calendarRepo;
+    if (!repo) return;
+    let active = true;
+    let pending = false;
+    setRefreshFailed(false);
+    const refresh = async () => {
+      if (pending || document.visibilityState !== "visible") return;
+      const version = localChanges.current;
+      pending = true;
+      try {
+        const fresh = await repo.team(range.from, range.to);
+        if (active && localChanges.current === version) {
+          update(() => fresh);
+          setRefreshFailed(false);
+          setAccessDenied(false);
+        }
+      } catch (error) {
+        if (active) {
+          const code = errorCodeOf(error);
+          if (code === "permission-denied" || code === "unauthenticated") setAccessDenied(true);
+          else setRefreshFailed(true);
+        }
+      } finally {
+        pending = false;
+      }
+    };
+    const timer = window.setInterval(refresh, 30_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [range.from, range.to, update]);
   const [confirm, ask] = useConfirm();
   // Другой месяц грузится — форма и прошлые данные остаются на месте (поле даты не пропадает из-под пальца).
   const shown = useLastReady(state);
 
+  if (accessDenied) return <p className="muted" role="status">Календарь команды недоступен для этой учётной записи.</p>;
   if (!shown) return state.status === "error" ? <LoadFailedInline onRetry={retry} /> : <ListSkeleton />;
   const { members, entries } = shown;
   const people = members.filter((m) => everyone || m.owner || professionOf(m.profession) === "host");
@@ -142,6 +185,7 @@ function WhoCan({ me, onToast, onOpenDraft }: { me: string; onToast: (text: stri
 
   function booked(event: AgencyEvent) {
     const entry: AvailabilityEntry = { id: bookingId(event.id), uid: event.hostId, day: event.day, start: event.start, end: event.end, kind: "booked", note: bookingNote(event) };
+    localChanges.current++;
     update((data) => ({ ...data, entries: [...data.entries.filter((e) => e.id !== entry.id), entry] }));
     onToast(`Мероприятие записано: ${event.hostName}. Оно во вкладке «Мероприятия».`);
   }
@@ -153,6 +197,7 @@ function WhoCan({ me, onToast, onOpenDraft }: { me: string; onToast: (text: stri
       confirmLabel: "Снять",
       run: async () => {
         await calendarRepo?.remove(entry.id);
+        localChanges.current++;
         update((data) => ({ ...data, entries: data.entries.filter((e) => e.id !== entry.id) }));
         onToast("Мероприятие снято");
       },
@@ -162,6 +207,7 @@ function WhoCan({ me, onToast, onOpenDraft }: { me: string; onToast: (text: stri
   return (
     <>
       {eventsRepo && <EventDrafts uid={me} onOpen={(d) => onOpenDraft(d.id)} />}
+      {refreshFailed && <p className="muted small" role="status">Календарь команды не обновился. Показаны последние данные.</p>}
       <section className="card stack" aria-labelledby="who-when">
         <h2 id="who-when">Когда мероприятие</h2>
         <label className="field">

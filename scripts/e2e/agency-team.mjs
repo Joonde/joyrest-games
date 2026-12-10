@@ -109,6 +109,8 @@ try {
   const eventId = `agency-event-${suffix}`;
   const event = { id: eventId, hostId: host.uid, ...slot, title: "Проверка календаря", clientName: "Закрытый тестовый клиент", place: "Площадка" };
   const saved = await (await request("POST", "/api/events", owner, event)).json();
+  await visible(entry.getByText("Зарезервировано сейчас", { exact: true }));
+  await visible(ownerEntry.getByText("Зарезервировано сейчас", { exact: true }));
   await request("POST", "/api/events/" + eventId + "/accept", host.cookie, { rev: saved.acceptRev });
   await request("POST", "/api/calendar", host.cookie, { id: `busy-${suffix}`, ...slot, kind: "busy" });
   await visible(entry.getByText(/Конфликт расписания/u));
@@ -123,10 +125,35 @@ try {
   await visible(salesPage.getByRole("heading", { name, exact: true }));
   await salesPage.waitForFunction((id) => document.activeElement?.id === `team-member-${id}`, host.uid);
 
+  const secondName = `Новый участник ${suffix}`;
+  const second = await create(secondName, "dj");
+  const rosterPanel = salesPage.getByRole("complementary", { name: "Доступность команды" });
+  if ((await rosterPanel.locator("details").first().getAttribute("open")) === null) {
+    await rosterPanel.locator("summary").first().click();
+  }
+  await rosterPanel.getByRole("link", { name: new RegExp(secondName, "u") }).click({ timeout: 25_000 });
+  await visible(salesPage.getByRole("heading", { name: secondName, exact: true }));
+  await salesPage.waitForFunction((id) => document.activeElement?.id === `team-member-${id}`, second.uid);
+
+  await salesPage.goto(new URL("/studio/calendar", base).href);
+  await visible(salesPage.getByRole("heading", { name: "Когда мероприятие" }));
+  await panel.locator("summary").first().click();
+  await visible(entry.getByText("Недоступен", { exact: true }));
+  await request("POST", `/api/users/${sales.uid}/access`, owner, { role: null });
+  await salesPage.evaluate(() => window.dispatchEvent(new Event("online")));
+  await visible(panel.getByText("Доступ к календарю команды закрыт."));
+  await visible(salesPage.getByText("Календарь команды недоступен для этой учётной записи."));
+  assert.equal(await panel.getByRole("link").count(), 0);
+  assert.equal(await salesPage.getByRole("heading", { name: "Когда мероприятие" }).count(), 0);
+
+  const future = new Date(Date.parse(`${day}T00:00:00Z`) + 2 * 86_400_000).toISOString().slice(0, 10);
+  const futureId = `agency-future-${suffix}`;
+  await request("POST", "/api/events", owner, { ...event, id: futureId, day: future, title: "Будущее назначение" });
   const remove = card.getByRole("button", { name: "Удалить из команды" });
   const confirmation = adminPage.getByRole("dialog");
   await remove.click();
   await visible(confirmation.getByText(`Вы действительно хотите удалить участника ${name} из команды?`));
+  await visible(confirmation.getByRole("link", { name: "Будущее назначение" }));
   await confirmation.getByRole("button", { name: "Отмена", exact: true }).click();
   await request("GET", "/api/team", host.cookie);
   await remove.click();
@@ -135,6 +162,8 @@ try {
   await request("GET", "/api/team", host.cookie, undefined, 401);
   const archived = await (await request("GET", "/api/events?scope=cancelled", owner)).json();
   assert.equal(archived.events.find((item) => item.id === eventId)?.hostId, host.uid);
+  const upcoming = await (await request("GET", `/api/events?scope=upcoming&hostId=${host.uid}`, owner)).json();
+  assert.equal(upcoming.events.find((item) => item.id === futureId)?.hostId, host.uid);
   await visible(card.getByText(/1\s500,5\s₽\s\+\s7,25%/u));
   console.log("Браузерная приёмка прошла: карточка и архив, три роли, две ширины, два контекста календаря и отзыв доступа.");
 } finally {

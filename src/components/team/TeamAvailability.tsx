@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { TEAM_STATUS, type TeamStatus, type TeamStatusRow } from "../../core/agencyAvailability";
 import { dayTitle, rangeLabel } from "../../core/calendar";
 import { PROFESSIONS } from "../../core/professions";
-import { calendarRepo, teamRepo } from "../../data";
+import { calendarRepo, errorCodeOf, teamRepo } from "../../data";
 import { Fold } from "../Fold";
 
 const REFRESH_MS = 15_000;
@@ -12,6 +12,7 @@ const COUNTS: TeamStatus[] = ["free", "booked", "busy", "unknown"];
 export function useTeamAvailability(enabled: boolean) {
   const [members, setMembers] = useState<TeamStatusRow[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [denied, setDenied] = useState(false);
   useEffect(() => {
     const repo = calendarRepo;
     if (!repo || !enabled) return;
@@ -25,9 +26,17 @@ export function useTeamAvailability(enabled: boolean) {
         if (active) {
           setMembers(fresh);
           setFailed(false);
+          setDenied(false);
         }
-      } catch {
-        if (active) setFailed(true);
+      } catch (error) {
+        if (active) {
+          const code = errorCodeOf(error);
+          if (code === "permission-denied" || code === "unauthenticated") {
+            setMembers(null);
+            setDenied(true);
+          }
+          setFailed(true);
+        }
       } finally {
         pending = false;
       }
@@ -43,7 +52,7 @@ export function useTeamAvailability(enabled: boolean) {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [enabled]);
-  return { members: enabled ? members : null, failed: enabled && failed };
+  return { members: enabled ? members : null, failed: enabled && failed, denied: enabled && denied };
 }
 
 export function TeamAvatar({ uid, name, avatar, status }: { uid: string; name: string; avatar?: string | null; status?: TeamStatus }) {
@@ -57,7 +66,10 @@ export function TeamAvatar({ uid, name, avatar, status }: { uid: string; name: s
 }
 
 export function AvailabilityLabel({ member }: { member: TeamStatusRow }) {
-  return <span className="team-status-label">{member.current ? "На мероприятии" : TEAM_STATUS[member.status]}{member.conflict && <b> · Конфликт расписания</b>}</span>;
+  const available = member.availabilityNow ?? (member.status === "booked" ? "unknown" : member.status);
+  const rightNow = member.current ? "На мероприятии" : member.reservedNow ? "Зарезервировано сейчас" : TEAM_STATUS[available];
+  const today = member.status === "booked" && !member.current ? "Есть мероприятие · " : "";
+  return <span className="team-status-label">{today}{rightNow}{member.conflict && <b> · Конфликт расписания</b>}</span>;
 }
 
 function AvailabilityLink({ member }: { member: TeamStatusRow }) {
@@ -70,20 +82,26 @@ function AvailabilityLink({ member }: { member: TeamStatusRow }) {
         <span><strong>{member.name}</strong><AvailabilityLabel member={member} /></span>
       </Link>
       {member.events.length > 0 && <ul className="team-sidebar__times muted small" aria-label={`Время мероприятий: ${member.name}`}>
-        {member.events.map((event, index) => <li key={`${event.day}/${event.start}/${index}`}>{dayTitle(event.day)}, {rangeLabel(event.start, event.end)}</li>)}
+        {member.events.map((event, index) => <li key={`${event.day}/${event.start}/${index}`}>{event.completed && "Проведено · "}{dayTitle(event.day)}, {rangeLabel(event.start, event.end)}</li>)}
       </ul>}
+      {(member.reservations?.length ?? 0) > 0 && <ul className="team-sidebar__times muted small" aria-label={`Ожидают подтверждения: ${member.name}`}>
+        {member.reservations.map((event, index) => <li key={`${event.day}/${event.start}/${index}`}>Ожидает подтверждения · {dayTitle(event.day)}, {rangeLabel(event.start, event.end)}</li>)}
+      </ul>}
+      {member.currentBlock && (member.currentBlock.kind === "busy" || (!member.current && !member.reservedNow)) && <p className="team-sidebar__times muted small">
+        {member.currentBlock.kind === "busy" ? "Личный календарь" : "Резерв времени"} · {rangeLabel(member.currentBlock.start, member.currentBlock.end)}
+      </p>}
     </li>
   );
 }
 
-export function TeamAvailabilityPanel({ members, failed }: ReturnType<typeof useTeamAvailability>) {
+export function TeamAvailabilityPanel({ members, failed, denied }: ReturnType<typeof useTeamAvailability>) {
   const byProfession = PROFESSIONS.map((profession) => ({
     ...profession, members: (members ?? []).filter((person) => (person.owner ? "host" : person.profession) === profession.id),
   }));
   return (
     <aside className="team-sidebar" aria-label="Доступность команды">
       <Fold title="Доступность команды" open={window.matchMedia("(min-width: 900px)").matches}>
-        {failed && <p className="muted small" role="status">Не удалось обновить статусы{members ? ". Показаны последние данные." : "."}</p>}
+        {denied ? <p className="muted small" role="status">Доступ к календарю команды закрыт.</p> : failed && <p className="muted small" role="status">Не удалось обновить статусы{members ? ". Показаны последние данные." : "."}</p>}
         {!members && !failed && <p className="muted small" role="status">Загрузка статусов…</p>}
         {members && <ul className="meta" aria-label="Количество сотрудников по статусам">
           {COUNTS.map((status) => <li key={status}>{TEAM_STATUS[status]}: {members.filter((m) => m.status === status).length}</li>)}

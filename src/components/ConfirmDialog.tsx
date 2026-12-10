@@ -7,6 +7,7 @@ interface Props {
   /** Кнопка действия называет действие: «Удалить игру», «Отключить». */
   confirmLabel: string;
   busy?: boolean;
+  confirmDisabled?: boolean;
   error?: string | null;
   /** Вторая кнопка: «Отмена» по умолчанию, «Закрыть» — у окон для просмотра. */
   cancelLabel?: string;
@@ -15,7 +16,7 @@ interface Props {
 }
 
 /** Подтверждение необратимого действия. Системный <dialog>: фокус и Esc работают сами. */
-export function ConfirmDialog({ open, title, children, confirmLabel, busy, error, cancelLabel = "Отмена", onConfirm, onCancel }: Props) {
+export function ConfirmDialog({ open, title, children, confirmLabel, busy, confirmDisabled, error, cancelLabel = "Отмена", onConfirm, onCancel }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -45,7 +46,7 @@ export function ConfirmDialog({ open, title, children, confirmLabel, busy, error
           </p>
         )}
         <div className="actions">
-          <button type="button" className="btn btn--block" disabled={busy} onClick={onConfirm}>
+          <button type="button" className="btn btn--block" disabled={busy || confirmDisabled} onClick={onConfirm}>
             {busy ? "Подождите…" : confirmLabel}
           </button>
           <button type="button" className="btn btn--secondary btn--block" disabled={busy} onClick={onCancel}>

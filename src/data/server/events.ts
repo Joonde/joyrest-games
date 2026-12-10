@@ -52,8 +52,9 @@ export const serverEventsRepository: EventsRepository = {
   async range(from, to) {
     return list(await api("GET", `/api/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`));
   },
-  async list(scope) {
-    return list(await api("GET", `/api/events?scope=${scope}`));
+  async list(scope, options) {
+    const host = options && scope === "upcoming" ? `&hostId=${encodeURIComponent(options.hostId)}` : "";
+    return list(await api("GET", `/api/events?scope=${scope}${host}`, undefined, host ? { timeoutMs: 8_000 } : undefined));
   },
   async save(event) {
     return parseEvent(await api("POST", "/api/events", event));

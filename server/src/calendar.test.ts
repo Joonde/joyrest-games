@@ -146,7 +146,7 @@ describe.skipIf(!url)("календарь на PostgreSQL", () => {
       expect(response.body).not.toMatch(/Закрытые сведения|Личное/);
       return response.json<{ members: TeamStatusRow[] }>().members.find((m) => m.uid === uid);
     }
-    expect(await read()).toMatchObject({ status: "busy", current: false, conflict: false, events: [] });
+    expect(await read()).toMatchObject({ status: "busy", current: false, reservedNow: true, conflict: true, events: [], reservations: [event] });
     expect((await post("/api/events/agency-status/accept", host)).statusCode).toBe(200);
     expect(await read()).toMatchObject({ status: "booked", current: true, conflict: true, events: [event] });
     const nextDay = addDays(today, 1);
@@ -163,6 +163,38 @@ describe.skipIf(!url)("календарь на PostgreSQL", () => {
     expect((await post(`/api/users/${uid}/active`, owner, { active: true })).statusCode).toBe(200);
     expect(await read()).toMatchObject({ status: "busy" });
     expect((await del("/api/events/agency-status", owner)).statusCode).toBe(200);
+  });
+
+  it("назначение занимает время до принятия, а смена ведущего переносит резерв", async () => {
+    const today = todayMoscow();
+    const interval = { day: today, start: 0, end: 1440 };
+    const event = { ...interval, id: "agency-reservation", hostId: annaId, title: "Проверка резерва", clientName: "Частные данные" };
+    expect((await post("/api/calendar", anna, { ...interval, id: "agency-free", kind: "free" })).statusCode).toBe(200);
+    const read = async (uid: string) => {
+      const data = (await get("/api/calendar/team/status", owner)).json<{ members: TeamStatusRow[] }>();
+      return data.members.find((member) => member.uid === uid);
+    };
+    try {
+      expect((await post("/api/events", owner, event)).statusCode).toBe(200);
+      expect(await read(annaId)).toMatchObject({ status: "busy", reservedNow: true, reservations: [interval], events: [] });
+      expect((await post(`/api/events/${event.id}/accept`, anna)).statusCode).toBe(200);
+      expect(await read(annaId)).toMatchObject({ status: "booked", current: true, reservedNow: false });
+      expect((await post("/api/events", owner, { ...event, hostId: borisId })).statusCode).toBe(200);
+      expect(await read(annaId)).toMatchObject({ status: "free", reservedNow: false, events: [], reservations: [] });
+      expect(await read(borisId)).toMatchObject({ status: "busy", reservedNow: true, reservations: [interval], events: [] });
+      const upcoming = `/api/events?scope=upcoming&hostId=${borisId}`;
+      expect((await get(upcoming, owner)).json().events.map((entry: { id: string }) => entry.id)).toContain(event.id);
+      expect((await get(upcoming, anna)).json().events).toEqual([]);
+      expect((await post(`/api/events/${event.id}/decline`, boris)).statusCode).toBe(200);
+      expect(await read(borisId)).toMatchObject({ status: "busy", current: false, reservedNow: false, reservations: [], currentBlock: { ...interval, kind: "booked" } });
+      expect((await post(`/api/events/${event.id}/accept`, boris)).statusCode).toBe(200);
+      expect((await post(`/api/events/${event.id}/held`, owner, { held: true })).statusCode).toBe(200);
+      expect(await read(borisId)).toMatchObject({ status: "booked", availabilityNow: "busy", current: false, events: [{ completed: true }], reservations: [], currentBlock: { ...interval, kind: "booked" } });
+    } finally {
+      await post(`/api/events/${event.id}/cancel`, owner);
+      await del(`/api/events/${event.id}`, owner);
+      await del("/api/calendar/agency-free", anna);
+    }
   });
 
   it("планировщик: мероприятие занимает время ведущего, ведущий видит только свои, отмена и возврат", async () => {

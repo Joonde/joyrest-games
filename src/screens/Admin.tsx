@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { cleanName, isValidName, NAME_MAX_LENGTH } from "../core/names";
 import { experienceLabel, levelTitle } from "../core/levels";
 import { pointsLabel } from "../core/points";
@@ -71,7 +72,7 @@ const TEAM_ROLES = edition() !== "lite";
  * Все действия владельца с человеком команды — одно меню «⋯» и окна (решение владельца 15 октября 2026: те же действия и
  * на вкладке «Управление», и прямо на карточках «Команды»). `update` правит список людей того экрана, где хук.
  */
-export function useHostAdmin(profile: UserProfile, update: (fn: (list: HostAccount[]) => HostAccount[]) => void) {
+export function useHostAdmin(profile: UserProfile, update: (fn: (list: HostAccount[]) => HostAccount[]) => void, onExperienceSaved?: (uid: string, since: string | null) => void) {
   const [created, setCreated] = useState<IssuedPassword | null>(null);
   const [toDisable, setToDisable] = useState<HostAccount | null>(null);
   const [toReset, setToReset] = useState<HostAccount | null>(null);
@@ -84,19 +85,20 @@ export function useHostAdmin(profile: UserProfile, update: (fn: (list: HostAccou
   const [toProfession, setToProfession] = useState<{ host: HostAccount; value: Profession } | null>(null);
   const [toRole, setToRole] = useState<{ host: HostAccount; value: AccessRole | null } | null>(null);
 
-  // Перед отключением — предстоящие мероприятия этого человека (диагностика 12 ноября 2026: они оставались за
-  // отключённым ведущим, и никто об этом не узнавал). Не загрузились — окно работает как раньше.
-  const [disableEvents, setDisableEvents] = useState<AgencyEvent[]>([]);
+  const [disableCheck, setDisableCheck] = useState<{ uid: string; events: AgencyEvent[] | null } | null>(null);
   const disableUid = toDisable?.uid ?? null;
+  const assignmentCheck = disableCheck?.uid === disableUid ? disableCheck : null;
+  const checkingAssignments = Boolean(disableUid && eventsRepo && !assignmentCheck);
+  const disableEvents = assignmentCheck?.events ?? [];
   useEffect(() => {
-    setDisableEvents([]);
+    setDisableCheck(null);
     if (!disableUid || !eventsRepo) return;
     let alive = true;
-    eventsRepo.list("upcoming").then(
+    eventsRepo.list("upcoming", { hostId: disableUid }).then(
       (list) => {
-        if (alive) setDisableEvents(list.filter((e) => e.hostId === disableUid && !e.cancelled));
+        if (alive) setDisableCheck({ uid: disableUid, events: list.filter((e) => e.hostId === disableUid && !e.cancelled) });
       },
-      () => undefined,
+      () => { if (alive) setDisableCheck({ uid: disableUid, events: null }); },
     );
     return () => {
       alive = false;
@@ -218,8 +220,9 @@ export function useHostAdmin(profile: UserProfile, update: (fn: (list: HostAccou
       <LevelDialog
         host={toLevel}
         onClose={() => setToLevel(null)}
-        onSaved={(saved, level, experienceSince) => {
+        onSaved={(saved, level, experienceSince, explicitSince) => {
           update((list) => list.map((h) => (h.uid === saved.uid ? { ...h, level, experienceSince } : h)));
+          onExperienceSaved?.(saved.uid, explicitSince);
           showToast(`${saved.name}: квалификация сохранена`);
         }}
       />
@@ -234,6 +237,7 @@ export function useHostAdmin(profile: UserProfile, update: (fn: (list: HostAccou
         title={TEAM_ROLES ? `Вы действительно хотите удалить участника ${toDisable?.name ?? ""} из команды?` : "Отключить доступ?"}
         confirmLabel={TEAM_ROLES ? "Да, удалить" : "Отключить"}
         busy={busyUid !== null}
+        confirmDisabled={checkingAssignments}
         error={dialogError}
         onConfirm={() => toDisable && void setActive(toDisable, false)}
         onCancel={() => setToDisable(null)}
@@ -241,6 +245,8 @@ export function useHostAdmin(profile: UserProfile, update: (fn: (list: HostAccou
         <p>
           {toDisable?.name} больше не сможет войти в студию. Включить доступ можно в любой момент — игры и история сохраняются.
         </p>
+        {checkingAssignments && <p className="small muted" role="status">Проверяем предстоящие мероприятия…</p>}
+        {assignmentCheck?.events === null && <p className="plan-card__host-off" role="status">Не удалось проверить предстоящие мероприятия. Проверьте назначения сотрудника в календаре.</p>}
         {disableEvents.length > 0 && (
           <div className="stack" data-disable-events>
             <p className="plan-card__host-off">
@@ -250,7 +256,8 @@ export function useHostAdmin(profile: UserProfile, update: (fn: (list: HostAccou
             <ul className="small">
               {disableEvents.slice(0, 5).map((e) => (
                 <li key={e.id}>
-                  {e.title || "Мероприятие"} · {dayTitle(e.day)}, {rangeLabel(e.start, e.end)}
+                  <Link to={`/studio/calendar?tab=events&event=${encodeURIComponent(e.id)}`} onClick={() => setToDisable(null)}>{e.title || "Мероприятие"}</Link>
+                  {` · ${dayTitle(e.day)}, ${rangeLabel(e.start, e.end)}`}
                 </li>
               ))}
               {disableEvents.length > 5 && <li>и ещё {disableEvents.length - 5}</li>}
@@ -361,7 +368,9 @@ export function HostsManager({ profile, availability }: { profile: UserProfile; 
   const [hosts, retry, update] = useLoad(() => usersRepo.listHosts(), []);
   const [directory, reloadDirectory, updateDirectory] = useLoad(() => staffRepo?.profiles() ?? Promise.resolve(null), []);
   const cleanup = useSessionCleanup();
-  const admin = useHostAdmin(profile, update);
+  const admin = useHostAdmin(profile, update, (uid, experienceSince) => {
+    updateDirectory((data) => data && ({ ...data, members: data.members.map((member) => member.uid === uid ? { ...member, experienceSince } : member) }));
+  });
   const [group, setGroup] = useState<"hosts" | "pros">("hosts");
 
   const allHosts = hosts.status === "ready" ? hosts.data : [];
@@ -423,7 +432,7 @@ export function HostsManager({ profile, availability }: { profile: UserProfile; 
                 <li key={host.uid} className={host.active ? undefined : "people__item--off"}>
                   <div className="people__text">
                     <span className="staff-ident">
-                      {staffRepo && <TeamAvatar uid={host.uid} name={host.name} avatar={details?.avatar} status={status?.status} />}
+                      {staffRepo && <TeamAvatar uid={host.uid} name={host.name} avatar={host.active ? details?.avatar : null} status={status?.status} />}
                       <span className="people__name line-clamp">{host.name}</span>
                     </span>
                     <span className="muted small line-clamp">{host.email || "почта не указана"}</span>

@@ -82,7 +82,9 @@ function TeamList({ pros, profile, canManage, availability, selectedMember }: {
   availability: TeamStatusRow[] | null;
   selectedMember: string | null;
 }) {
-  const [state, retry] = useLoad(() => (teamRepo ? teamRepo.list() : Promise.resolve(NONE)), []);
+  // Статусы меняются часто, а карточки перечитываем только при изменении состава или данных участника.
+  const roster = JSON.stringify(availability?.map(({ uid, name, profession, avatar, owner }) => [uid, name, profession, avatar, owner]) ?? []);
+  const [state, retry] = useLoad(() => (teamRepo ? teamRepo.list() : Promise.resolve(NONE)), [roster]);
   useEffect(() => {
     if (!selectedMember || state.status !== "ready") return;
     const card = document.getElementById(`team-member-${selectedMember}`);
@@ -90,7 +92,7 @@ function TeamList({ pros, profile, canManage, availability, selectedMember }: {
     card?.scrollIntoView({ block: "nearest" });
   }, [selectedMember, state.status, pros]);
   // Владельцу — те же действия, что в «Управлении», прямо на карточках (решение владельца 15 октября 2026).
-  const [accounts, , updateAccounts] = useLoad(() => (canManage ? usersRepo.listHosts() : Promise.resolve(NO_HOSTS)), [canManage]);
+  const [accounts, , updateAccounts] = useLoad(() => (canManage ? usersRepo.listHosts() : Promise.resolve(NO_HOSTS)), [canManage, roster]);
   const admin = useHostAdmin(profile, updateAccounts);
   const byUid = new Map((accounts.status === "ready" ? accounts.data : NO_HOSTS).map((h) => [h.uid, h]));
   const adminOf = (uid: string) => {

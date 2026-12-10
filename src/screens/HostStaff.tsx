@@ -21,7 +21,7 @@ export function LevelDialog({
 }: {
   host: HostAccount | null;
   onClose: () => void;
-  onSaved: (host: HostAccount, level: HostLevel | null, experienceSince: number | null) => void;
+  onSaved: (host: HostAccount, level: HostLevel | null, experienceSince: number | null, explicitSince: string | null) => void;
 }) {
   const [level, setLevel] = useState<HostLevel | null>(null);
   const [since, setSince] = useState("");
@@ -40,7 +40,7 @@ export function LevelDialog({
     setError(null);
     try {
       await staffRepo.setLevel(host.uid, level, since || null);
-      onSaved(host, level, since ? new Date(`${since}T12:00:00`).getTime() : host.createdAt);
+      onSaved(host, level, since ? new Date(`${since}T12:00:00`).getTime() : host.createdAt, since || null);
       onClose();
     } catch {
       setError("Не удалось сохранить. Проверьте дату и интернет.");

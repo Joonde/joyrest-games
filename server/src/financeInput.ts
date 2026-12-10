@@ -72,14 +72,25 @@ function readBase(value: unknown): CommissionBase | null {
 function readPerson(value: unknown): FinancePerson | null {
   const row = object(value);
   if (!row) return null;
-  const { id, uid, role, minutes, manualTariff } = row;
+  const { id, uid, role, minutes, hours, manualTariff } = row;
   const name = text(row.name, 120);
   const tariff = readTariff(row.tariff);
   const base = readBase(row.base);
+  const profession = row.profession === undefined ? undefined : text(row.profession, 64);
+  const accessRole = row.accessRole === undefined || row.accessRole === null ? row.accessRole : text(row.accessRole, 64);
   if (typeof id !== "string" || !FINANCE_ID.test(id) || (uid !== null && (typeof uid !== "string" || !FINANCE_ID.test(uid))) ||
     (role !== "host" && role !== "sales" && role !== "other") || name === null || !nullableInteger(minutes, FINANCE_MINUTES_LIMIT) ||
-    (row.tariff !== null && !tariff) || !base || typeof manualTariff !== "boolean") return null;
-  return { id, uid, role, name, minutes, tariff, base, manualTariff };
+    (hours !== undefined && !nullableInteger(hours, FINANCE_MINUTES_LIMIT * 100 / 60)) || profession === null ||
+    (row.accessRole !== undefined && row.accessRole !== null && accessRole === null) || (row.tariff !== null && !tariff) || !base || typeof manualTariff !== "boolean") return null;
+  let extraPay: FinancePerson["extraPay"];
+  if (row.extraPay !== undefined) {
+    const raw = object(row.extraPay);
+    const note = text(raw?.note, 500);
+    if (!raw || note === null || !integer(raw.extra, FINANCE_UNIT_LIMIT) || !integer(raw.bonus, FINANCE_UNIT_LIMIT) ||
+      typeof raw.correction !== "number" || !integer(Math.abs(raw.correction), FINANCE_UNIT_LIMIT)) return null;
+    extraPay = { extra: raw.extra, bonus: raw.bonus, correction: raw.correction, note };
+  }
+  return { id, uid, role, name, minutes, ...(hours === undefined ? {} : { hours }), profession, accessRole, tariff, base, manualTariff, extraPay };
 }
 
 function readExpense(value: unknown): FinanceExpense | null {
@@ -112,6 +123,8 @@ export function readFinanceInput(value: unknown): FinanceInput | null {
   const raw = object(value);
   if (!raw) return null;
   const { eventId, day, minutes, guests, agreedTotal, targetMargin } = raw;
+  const targetProfit = raw.targetProfit === undefined ? null : raw.targetProfit;
+  const note = raw.note === undefined ? "" : text(raw.note, 1_000);
   const title = text(raw.title, 160);
   const sale = rows(raw.sale, readSale);
   const people = rows(raw.people, readPerson);
@@ -119,9 +132,13 @@ export function readFinanceInput(value: unknown): FinanceInput | null {
   const discount = object(raw.discount);
   if (title === null || !title || (eventId !== null && (typeof eventId !== "string" || !FINANCE_ID.test(eventId))) ||
     !date(day) || !nullableInteger(minutes, FINANCE_MINUTES_LIMIT) || !nullableInteger(guests, 10_000) || !sale || !people || !expenses ||
-    !nullableInteger(agreedTotal, FINANCE_UNIT_LIMIT) || !nullableInteger(targetMargin, 10_000) || repeatedSaleIds(sale).length !== 0) return null;
+    !nullableInteger(agreedTotal, FINANCE_UNIT_LIMIT) || !nullableInteger(targetMargin, 10_000) || !nullableInteger(targetProfit, FINANCE_UNIT_LIMIT) ||
+    note === null || repeatedSaleIds(sale).length !== 0) return null;
   if (raw.discount !== null && (!discount || (discount.kind !== "amount" && discount.kind !== "percent") ||
+      (discount.direction !== undefined && discount.direction !== "markup" && discount.direction !== "discount") ||
       !integer(discount.value, discount.kind === "percent" ? 10_000 : FINANCE_UNIT_LIMIT))) return null;
-  const discountValue = discount ? { kind: discount.kind as "amount" | "percent", value: discount.value as number } : null;
-  return { title, eventId, day, minutes, guests, program: cleanProgram(raw.program), sale, people, expenses, discount: discountValue, agreedTotal, targetMargin };
+  const discountValue: FinanceInput["discount"] = discount ? {
+    kind: discount.kind as "amount" | "percent", value: discount.value as number, direction: discount.direction === "markup" ? "markup" : "discount",
+  } : null;
+  return { title, eventId, day, minutes, guests, program: cleanProgram(raw.program), sale, people, expenses, discount: discountValue, agreedTotal, targetMargin, targetProfit, note };
 }

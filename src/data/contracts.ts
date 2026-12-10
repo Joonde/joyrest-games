@@ -8,7 +8,7 @@ import type { SuggestionValue, TeamSuggestions } from "../core/teamSuggestions";
 import type { ActivityPage } from "../core/activity";
 import type { AgencyStaffProfile, StaffDirectory, StaffStyle } from "../core/agencyStaff";
 import type { TeamStatusRow } from "../core/agencyAvailability";
-import type { FinanceCatalog, FinanceDraft, FinanceDraftSummary, FinanceEventSeed, FinanceEventSummary, FinanceInput, FinanceStaff, PriceQuote, PriceSelection } from "../core/finance";
+import type { FinanceCatalog, FinanceDraft, FinanceDraftSummary, FinanceEventSeed, FinanceEventSummary, FinanceInput, FinanceStaff, FinanceStatus, PriceQuote, PriceSelection } from "../core/finance";
 import type { ProgramAction } from "../core/program";
 import type { HardwareBinding } from "../core/hardware";
 import type {
@@ -663,7 +663,7 @@ export interface FinanceRepository {
   quotes(selections: PriceSelection[]): Promise<Array<PriceQuote | null>>;
   list(q: string, skip: number): Promise<{ drafts: FinanceDraftSummary[]; more: boolean }>;
   get(id: string): Promise<FinanceDraft>;
-  save(id: string, revision: number, data: FinanceInput): Promise<FinanceDraft>;
+  save(id: string, revision: number, data: FinanceInput, status: FinanceStatus): Promise<FinanceDraft>;
   remove(id: string, revision: number): Promise<void>;
 }
 

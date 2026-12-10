@@ -13,6 +13,12 @@ const selection: PriceSelection = { kind: "program", id: "quiz", day: null, tier
 
 it("котировка использует форматы, витринные пакеты, сезонный выезд и индивидуальные условия сайта", () => {
   expect(financeCatalog.formats.map((item) => item.id)).toContain("turnkey");
+  for (const { id } of financeCatalog.formats) expect(financeQuote({ ...selection, id })).not.toBeNull();
+  for (const { id, price } of financeCatalog.bundles) expect(financeQuote({ ...selection, kind: "bundle", id })?.standard).toBe(price);
+  for (const { id } of financeCatalog.addons) expect(financeQuote({ ...selection, kind: "addon", id })).not.toBeNull();
+  for (const { id, hours } of financeCatalog.extensions.filter((item) => item.hours > 0)) {
+    expect(financeQuote({ ...selection, kind: "extension", id })?.minutes).toBe(hours * 60);
+  }
   expect(financeQuote(selection)?.standard).toBe(2_490_000);
   expect(financeQuote({ ...selection, kind: "bundle", id: "joyrest" })).toMatchObject({ standard: 2_990_000, includes: ["format:quiz", "format:game"] });
   expect(financeQuote({ ...selection, kind: "addon", id: "far", day: "2026-12-29" })?.standard).toBe(700_000);
@@ -99,6 +105,8 @@ describe.skipIf(!url)("финансы на PostgreSQL", () => {
     expect(first.statusCode, first.body).toBe(200);
     expect(first.json().totals).toMatchObject({ revenue: 4_000_000, cost: 800_000, profit: 3_200_000 });
     expect((await call("PUT", `/api/staff/profiles/${uid}`, owner, { ...emptyStaffProfile, revision: 1, tariff: { kind: "event", kopecks: 2_000_000 } })).statusCode).toBe(200);
+    expect((await call("POST", `/api/users/${uid}/active`, owner, { active: false })).statusCode).toBe(200);
+    expect((await call("GET", `${prefix}/context`, owner)).json().people.find((person: { uid: string }) => person.uid === uid)).toBeUndefined();
     const historical = (await call("GET", draft, owner)).json<FinanceDraft>();
     expect(historical.data.people[0]?.tariff).toMatchObject({ kopecks: 800_000 });
     const updates = await Promise.all(["Окно 1", "Окно 2"].map((title) => call("PUT", draft, owner, { revision: 1, data: { ...data, title, agreedTotal: 3_900_000 } })));
@@ -114,5 +122,20 @@ describe.skipIf(!url)("финансы на PostgreSQL", () => {
     expect((await call("GET", draft, owner)).json()).toMatchObject({ eventId: null, data: { agreedTotal: 3_900_000, eventId: null }, totals: { profit: 3_100_000 } });
     expect((await call("DELETE", `${draft}?revision=2`, owner)).statusCode).toBe(200);
     expect((await call("GET", draft, owner)).statusCode).toBe(404);
+  });
+
+  it("хранит даты и автора, различает черновик и готовый расчёт, допускает сохранение убытка", async () => {
+    const route = `${prefix}/drafts/status`;
+    const empty = { ...newFinanceInput(), title: "Недостающие суммы", note: "Внутренняя запись" };
+    expect((await call("PUT", route, owner, { revision: 0, status: "ready", data: empty })).statusCode).toBe(422);
+    const stored = await call("PUT", route, owner, { revision: 0, status: "draft", data: empty });
+    expect(stored.statusCode).toBe(200);
+    expect(stored.json()).toMatchObject({ status: "draft", createdAt: expect.any(Number), createdBy: expect.any(String), updatedBy: expect.any(String), data: { note: empty.note } });
+    const loss = { ...empty, title: "Убыточный сценарий", agreedTotal: 0, targetProfit: 100_000, expenses: [
+      { id: "fixed", title: "Расход", category: "Такси", note: "", kind: "amount", quantity: 100, unit: 250_000, basisPoints: null },
+    ] };
+    const ready = await call("PUT", route, owner, { revision: 1, status: "ready", data: loss });
+    expect(ready.statusCode).toBe(200);
+    expect(ready.json()).toMatchObject({ status: "ready", createdAt: stored.json().createdAt, totals: { profit: -250_000, suggestedProfit: 350_000, margin: null } });
   });
 });

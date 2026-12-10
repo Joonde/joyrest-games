@@ -15,7 +15,7 @@ export const serverFinanceRepository: FinanceRepository = {
   },
   list: (q, skip) => api("GET", `${base}/drafts?q=${encodeURIComponent(q)}&skip=${skip}`),
   get: (id) => api("GET", draft(id)),
-  save: (id, revision, data) => api("PUT", draft(id), { revision, data }),
+  save: (id, revision, data, status) => api("PUT", draft(id), { revision, data, status }),
   async remove(id, revision) {
     await api("DELETE", `${draft(id)}?revision=${revision}`);
   },

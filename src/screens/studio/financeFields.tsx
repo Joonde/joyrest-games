@@ -1,10 +1,13 @@
 import { useId, useState } from "react";
 import { TARIFF_KIND, tariffLabel, toHundredths, type Tariff } from "../../core/agencyStaff";
 import { EXPENSE_CATEGORIES, FINANCE_MINUTES_LIMIT, FINANCE_QUANTITY_LIMIT, FINANCE_ROW_LIMIT, FINANCE_UNIT_LIMIT,
+  NO_EXTRA_PAY,
   type FinanceCatalog, type FinanceExpense, type FinancePerson, type FinanceRole, type FinanceSale, type FinanceStaff,
   type Money, type PriceSelection, type PriceSourceKind } from "../../core/finance";
 import { professionTitle } from "../../core/professions";
+import { accessRoleTitle } from "../../core/accessRoles";
 import { financeRepo } from "../../data";
+import { Fold } from "../../components/Fold";
 
 const rubles = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB", minimumFractionDigits: 2 });
 const scaled = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -12,20 +15,20 @@ export const moneyText = (value: Money) => value === null ? "Не рассчит
 export const percentText = (value: number | null) => value === null ? "Не рассчитано" : `${scaled.format(value / 100)}%`;
 export const ROLE_LABEL = { host: "Ведущие", sales: "Менеджеры", other: "Другие специалисты" } as const;
 
-export function DecimalField({ label, value, onChange, limit = FINANCE_UNIT_LIMIT }: {
-  label: string; value: number | null; onChange: (value: number | null) => void; limit?: number;
+export function DecimalField({ label, value, onChange, limit = FINANCE_UNIT_LIMIT, signed = false }: {
+  label: string; value: number | null; onChange: (value: number | null) => void; limit?: number; signed?: boolean;
 }) {
   const [entry, setEntry] = useState<string | null>(null);
   const shown = value === null ? "" : String(value / 100).replace(".", ",");
   return (
     <label className="field">
       <span className="field__label">{label}</span>
-      <input inputMode="decimal" value={entry ?? shown} onBlur={() => setEntry(null)} onFocus={() => setEntry(shown)} onChange={(event) => {
-        const next = event.target.value;
-        if (!/^\d{0,10}(?:[.,]\d{0,2})?$/.test(next)) return;
+      <input inputMode={signed ? "text" : "decimal"} value={entry ?? shown} onBlur={() => setEntry(null)} onFocus={() => setEntry(shown)} onChange={(event) => {
+        const next = event.target.value.replace(/−/g, "-");
+        if (!(signed ? /^[+-]?\d{0,10}(?:[.,]\d{0,2})?$/ : /^\d{0,10}(?:[.,]\d{0,2})?$/).test(next)) return;
         setEntry(next);
-        const parsed = toHundredths(next.replace(/[.,]$/, ""));
-        onChange(parsed !== null && parsed <= limit ? parsed : null);
+        const parsed = toHundredths(next.replace(/^[+-]/, "").replace(/[.,]$/, ""));
+        onChange(parsed !== null && parsed <= limit ? next.startsWith("-") ? -parsed : parsed : null);
       }} />
     </label>
   );
@@ -45,7 +48,8 @@ export function blankSale(): FinanceSale {
 }
 
 export function fromStaff(staff: FinanceStaff, minutes: number | null): FinancePerson {
-  return { id: crypto.randomUUID(), uid: staff.uid, name: staff.name, role: staff.role, minutes, tariff: staff.tariff, base: { kind: "revenue" }, manualTariff: false };
+  return { id: crypto.randomUUID(), uid: staff.uid, name: staff.name, role: staff.role, profession: staff.profession, accessRole: staff.accessRole,
+    minutes, tariff: staff.tariff, base: { kind: "revenue" }, manualTariff: false };
 }
 
 export function blankPerson(minutes: number | null): FinancePerson {
@@ -178,23 +182,37 @@ function RateFields({ initial, onChange }: { initial: Tariff | null; onChange: (
   </div>;
 }
 
+function staffLabel(person: FinanceStaff): string {
+  const role = accessRoleTitle(person.accessRole);
+  return `${person.name} · ${professionTitle(person.profession)}${role ? ` · ${role}` : ""}`;
+}
+
+function StaffOptions({ people }: { people: FinanceStaff[] }) {
+  const byProfession = new Map<string, FinanceStaff[]>();
+  for (const person of people) {
+    const members = byProfession.get(person.profession);
+    if (members) members.push(person);
+    else byProfession.set(person.profession, [person]);
+  }
+  return [...byProfession.entries()].sort(([a], [b]) => professionTitle(a).localeCompare(professionTitle(b), "ru")).map(([id, members]) => (
+    <optgroup key={id} label={professionTitle(id)}>{members.map((person) => <option key={person.uid} value={person.uid}>{staffLabel(person)}</option>)}</optgroup>
+  ));
+}
+
 export function PeoplePicker({ people, onAdd, onExternal, count }: {
   people: FinanceStaff[]; onAdd: (person: FinanceStaff) => void; onExternal: () => void; count: number;
 }) {
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState("");
-  const filtered = people.filter((person) => `${person.name} ${professionTitle(person.profession)}`.toLocaleLowerCase("ru-RU").includes(search.trim().toLocaleLowerCase("ru-RU")));
+  const filtered = people.filter((person) => staffLabel(person).toLocaleLowerCase("ru-RU").includes(search.trim().toLocaleLowerCase("ru-RU")));
   const picked = filtered.find((person) => person.uid === selected);
   const disabled = count >= FINANCE_ROW_LIMIT;
   return <div className="stack stack--tight">
     <div className="finance-fields">
-      <label className="field"><span className="field__label">Поиск по имени и должности</span><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+      <label className="field"><span className="field__label">Имя, должность или роль</span><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
       <label className="field"><span className="field__label">Участник команды</span><select value={picked?.uid ?? ""} onChange={(event) => setSelected(event.target.value)}>
         <option value="">Выберите сотрудника</option>
-        {(Object.keys(ROLE_LABEL) as FinanceRole[]).map((key) => {
-          const group = filtered.filter((person) => person.role === key);
-          return group.length > 0 && <optgroup key={key} label={ROLE_LABEL[key]}>{group.map((person) => <option key={person.uid} value={person.uid}>{person.name} · {professionTitle(person.profession)}</option>)}</optgroup>;
-        })}
+        <StaffOptions people={filtered} />
       </select></label>
     </div>
     <div className="row">
@@ -204,18 +222,25 @@ export function PeoplePicker({ people, onAdd, onExternal, count }: {
   </div>;
 }
 
-export function PersonFields({ row, lines, total, staff, onChange, onRemove }: { row: FinancePerson; lines: FinanceSale[]; total: Money;
-  staff?: FinanceStaff; onChange: (patch: Partial<FinancePerson>) => void; onRemove: () => void;
+export function PersonFields({ row, lines, total, people, invalidPayment, onChange, onRemove, onReplace }: { row: FinancePerson; lines: FinanceSale[]; total: Money;
+  people: FinanceStaff[]; invalidPayment: boolean; onChange: (patch: Partial<FinancePerson>) => void; onRemove: () => void;
+  onReplace: (staff: FinanceStaff) => void;
 }) {
   const commission = row.tariff?.kind === "percent" || row.tariff?.kind === "mixed";
+  const staff = people.find((person) => person.uid === row.uid);
+  const [replacement, setReplacement] = useState("");
+  const selected = people.find((person) => person.uid === replacement && person.uid !== row.uid);
+  const hours = row.hours === undefined ? row.minutes === null ? null : Math.round(row.minutes * 100 / 60) : row.hours;
+  const extra = row.extraPay ?? NO_EXTRA_PAY;
   return <div className="finance-line stack stack--tight">
     <div className="finance-fields">
-      {row.uid ? <strong>{row.name}</strong> : <label className="field"><span className="field__label">Имя специалиста</span><input value={row.name} maxLength={120} onChange={(event) => onChange({ name: event.target.value })} /></label>}
+      {row.uid ? <div><strong>{row.name}</strong>{(row.profession || staff) && <div className="muted small">{professionTitle(row.profession ?? staff?.profession)}</div>}</div> : <label className="field"><span className="field__label">Имя специалиста</span><input value={row.name} maxLength={120} onChange={(event) => onChange({ name: event.target.value })} /></label>}
       <label className="field"><span className="field__label">Группа расходов</span><select value={row.role} onChange={(event) => onChange({ role: event.target.value as FinanceRole })}>
         {Object.entries(ROLE_LABEL).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
       </select></label>
-      <MinutesField label="Рабочее время, мин" value={row.minutes} onChange={(minutes) => onChange({ minutes })} />
+      <DecimalField label="Рабочее время, ч" value={hours} limit={FINANCE_MINUTES_LIMIT * 100 / 60} onChange={(value) => onChange({ minutes: null, hours: value })} />
     </div>
+    {row.hours === undefined && row.minutes !== null && row.minutes % 3 !== 0 && <p className="muted small">В сохранённой строке {row.minutes} мин. При редактировании время задаётся в сотых долях часа.</p>}
     <p className={row.tariff ? "muted small" : "error small"}>{row.tariff ? tariffLabel(row.tariff) : "Тариф не установлен. Укажите оплату для этого расчёта."}</p>
     {row.manualTariff ? <RateFields initial={row.tariff} onChange={(tariff) => onChange({ tariff })} /> : <div>
       <button type="button" className="btn btn--quiet" onClick={() => onChange({ manualTariff: true })}>Изменить оплату в расчёте</button></div>}
@@ -237,6 +262,25 @@ export function PersonFields({ row, lines, total, staff, onChange, onRemove }: {
         </label>)}
       </fieldset>}
     </>}
+    <Fold title="Доплаты и комментарий" value={extra.extra || extra.bonus || extra.correction || extra.note ? "Заполнено" : undefined}>
+      <div className="finance-fields">
+        <DecimalField label="Доплата, ₽" value={extra.extra} onChange={(value) => onChange({ extraPay: { ...extra, extra: value ?? 0 } })} />
+        <DecimalField label="Бонус, ₽" value={extra.bonus} onChange={(value) => onChange({ extraPay: { ...extra, bonus: value ?? 0 } })} />
+        <DecimalField label="Корректировка, ₽ (+/−)" signed value={extra.correction} onChange={(value) => onChange({ extraPay: { ...extra, correction: value ?? 0 } })} />
+      </div>
+      <label className="field"><span className="field__label">Комментарий к оплате</span><textarea rows={2} maxLength={500} value={extra.note}
+        onChange={(event) => onChange({ extraPay: { ...extra, note: event.target.value } })} /></label>
+    </Fold>
+    {invalidPayment && <p className="error small" role="status">Удержание превышает вознаграждение. Скорректируйте сумму, чтобы завершить расчёт.</p>}
+    {row.uid && <Fold title="Заменить сотрудника">
+      <label className="field"><span className="field__label">Новый сотрудник</span><select value={replacement} onChange={(event) => setReplacement(event.target.value)}>
+        <option value="">Выберите сотрудника</option><StaffOptions people={people.filter((person) => person.uid !== row.uid)} />
+      </select></label>
+      <p className="muted small">Рабочее время сохранится. Тариф и доплаты будут заменены настройками для нового сотрудника.</p>
+      <button type="button" className="btn btn--secondary" disabled={!selected} onClick={() => {
+        if (selected) { onReplace(selected); setReplacement(""); }
+      }}>Заменить в расчёте</button>
+    </Fold>}
     <div className="finance-line__end"><strong>{moneyText(total)}</strong><button type="button" className="btn btn--quiet" aria-label={`Убрать специалиста ${row.name}`} onClick={onRemove}>Убрать специалиста</button></div>
   </div>;
 }

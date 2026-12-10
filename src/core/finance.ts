@@ -10,6 +10,8 @@ const PERCENT = 10_000n;
 
 export type Money = number | null;
 export type FinanceRole = "host" | "sales" | "other";
+export type FinanceStatus = "draft" | "ready";
+export type ProfitState = "unknown" | "profit" | "warning" | "loss";
 export type PriceSourceKind = "program" | "bundle" | "addon" | "extension";
 
 export interface PriceSelection {
@@ -49,9 +51,14 @@ export interface FinancePerson {
   name: string;
   role: FinanceRole;
   minutes: number | null;
+  /** Сотые доли часа. Старые расчёты продолжают хранить минуты. */
+  hours?: number | null;
+  profession?: string;
+  accessRole?: string | null;
   tariff: Tariff | null;
   base: CommissionBase;
   manualTariff: boolean;
+  extraPay?: { extra: number; bonus: number; correction: number; note: string };
 }
 
 export interface FinanceExpense {
@@ -65,8 +72,8 @@ export interface FinanceExpense {
   basisPoints: number | null;
 }
 
-export const EXPENSE_CATEGORIES = ["Транспорт", "Аренда оборудования", "Аренда площадки", "Расходные материалы", "Реквизит", "Подрядчики",
-  "Дополнительный персонал", "Питание", "Комиссии платёжных систем", "Резерв", "Налоги и обязательные платежи", "Прочие расходы"] as const;
+export const EXPENSE_CATEGORIES = ["Транспорт", "Такси", "Аренда оборудования", "Аренда площадки", "Реквизит", "Расходные материалы",
+  "Питание сотрудников", "Оплата подрядчиков", "Техническое сопровождение", "Комиссии платёжных систем", "Налоги", "Непредвиденные расходы", "Прочие расходы"] as const;
 
 export interface FinanceInput {
   title: string;
@@ -78,15 +85,19 @@ export interface FinanceInput {
   sale: FinanceSale[];
   people: FinancePerson[];
   expenses: FinanceExpense[];
-  discount: { kind: "amount" | "percent"; value: number } | null;
+  discount: { kind: "amount" | "percent"; value: number; direction?: "discount" | "markup" } | null;
   agreedTotal: Money;
   targetMargin: number | null;
+  targetProfit?: Money;
+  note?: string;
 }
 
 export interface FinanceTotals {
   standard: Money;
   subtotal: Money;
   discount: Money;
+  adjustment: Money;
+  automaticRevenue: Money;
   revenue: Money;
   sale: Record<string, Money>;
   people: Record<string, Money>;
@@ -100,12 +111,19 @@ export interface FinanceTotals {
   markup: number | null;
   breakeven: Money;
   suggested: Money;
+  suggestedProfit: Money;
+  recommended: Money;
   targetImpossible: boolean;
+  profitTargetImpossible: boolean;
+  negativePayments: string[];
 }
 
-export interface FinanceDraftSummary { id: string; title: string; eventId: string | null; updatedAt: number; revision: number }
+export interface FinanceDraftSummary {
+  id: string; title: string; eventId: string | null; createdAt: number | null; updatedAt: number;
+  createdBy: string | null; updatedBy: string | null; revision: number; status: FinanceStatus;
+}
 export interface FinanceDraft extends FinanceDraftSummary { data: FinanceInput; totals: FinanceTotals }
-export interface FinanceStaff { uid: string; name: string; profession: string; role: FinanceRole; tariff: Tariff | null }
+export interface FinanceStaff { uid: string; name: string; profession: string; accessRole: string | null; role: FinanceRole; tariff: Tariff | null }
 export interface FinanceEventSummary { id: string; title: string; day: string; cancelled: boolean }
 export interface FinanceEventSeed extends FinanceEventSummary {
   minutes: number;
@@ -128,7 +146,24 @@ export interface FinanceCatalog {
 
 export function newFinanceInput(): FinanceInput {
   return { title: "", eventId: null, day: null, minutes: null, guests: null, program: null,
-    sale: [], people: [], expenses: [], discount: null, agreedTotal: null, targetMargin: null };
+    sale: [], people: [], expenses: [], discount: null, agreedTotal: null, targetMargin: null, targetProfit: null, note: "" };
+}
+
+export const NO_EXTRA_PAY = { extra: 0, bonus: 0, correction: 0, note: "" } as const;
+
+export function profitState(totals: FinanceTotals, threshold: number | null): ProfitState {
+  const { profit, revenue } = totals;
+  if (profit === null) return "unknown";
+  if (profit < 0) return "loss";
+  if (profit === 0 || (threshold !== null && revenue !== null && BigInt(profit) * PERCENT < BigInt(revenue) * BigInt(threshold))) return "warning";
+  return "profit";
+}
+
+export function financeComplete(data: FinanceInput, totals: FinanceTotals): boolean {
+  return !!data.title.trim() && totals.revenue !== null && totals.cost !== null &&
+    data.sale.every((row) => !!row.title.trim() && totals.sale[row.id] != null) &&
+    data.people.every((row) => !!row.name.trim() && totals.people[row.id] != null) &&
+    data.expenses.every((row) => !!row.title.trim() && !!row.category.trim() && totals.expenses[row.id] != null);
 }
 
 export function repeatedSaleIds(rows: readonly FinanceSale[]): string[] {
@@ -173,10 +208,15 @@ interface CostPart { fixed: Money; variable: number }
 function personPart(person: FinancePerson, sale: ReadonlyMap<string, Money>): CostPart {
   const tariff = person.tariff;
   if (!tariff) return { fixed: null, variable: 0 };
+  const extra = person.extraPay ?? NO_EXTRA_PAY;
+  const change = BigInt(extra.extra) + BigInt(extra.bonus) + BigInt(extra.correction);
   if (tariff.kind === "hour") {
-    return { fixed: person.minutes === null ? null : amount(round(BigInt(tariff.kopecks) * BigInt(person.minutes), 60n)), variable: 0 };
+    const time = person.hours === undefined ? person.minutes : person.hours;
+    const denominator = person.hours === undefined ? 60n : 100n;
+    return { fixed: time === null ? null : amount(round(BigInt(tariff.kopecks) * BigInt(time), denominator) + change), variable: 0 };
   }
-  const fixed = "kopecks" in tariff ? tariff.kopecks : 0;
+  const fixed = amount(BigInt("kopecks" in tariff ? tariff.kopecks : 0) + change);
+  if (fixed === null) return { fixed: null, variable: 0 };
   if (!("basisPoints" in tariff)) return { fixed, variable: 0 };
   if (tariff.basisPoints === 0) return { fixed, variable: 0 };
   if (person.base.kind === "revenue") return { fixed, variable: tariff.basisPoints };
@@ -190,22 +230,37 @@ function expensePart(row: FinanceExpense): CostPart {
   return { fixed: row.unit === null ? null : amount(round(BigInt(row.unit) * BigInt(row.quantity), 100n)), variable: 0 };
 }
 
-function paid(part: CostPart, revenue: Money): Money {
+function rawPaid(part: CostPart, revenue: Money): Money {
   if (part.fixed === null) return null;
   if (part.variable === 0) return part.fixed;
   return revenue === null ? null : amount(BigInt(part.fixed) + round(BigInt(revenue) * BigInt(part.variable), PERCENT));
 }
 
-function minimumPrice(parts: readonly CostPart[], fixed: Money, variable: number, target: number): Money {
-  const remainder = PERCENT - BigInt(variable) - BigInt(target);
+function paid(part: CostPart, revenue: Money): Money {
+  const value = rawPaid(part, revenue);
+  return value !== null && value >= 0 ? value : null;
+}
+
+function minimumPrice(parts: readonly CostPart[], fixed: Money, variable: number, targetMargin: number, targetProfit = 0, bufferedOnly = false): Money {
+  const remainder = PERCENT - BigInt(variable) - BigInt(targetMargin);
   if (fixed === null || remainder <= 0n) return null;
-  const minimum = ceil(BigInt(fixed) * PERCENT, remainder);
+  const required = BigInt(fixed) + BigInt(targetProfit);
+  let minimum = required > 0n ? ceil(required * PERCENT, remainder) : 0n;
+  for (const part of parts) {
+    if (part.fixed === null || part.fixed >= 0) continue;
+    if (part.variable === 0) return null;
+    // Учитываем первую цену, при которой удержание по строке укладывается в округлённую выплату.
+    const threshold = ceil(-BigInt(part.fixed) * PERCENT - PERCENT / 2n, BigInt(part.variable));
+    if (threshold > minimum) minimum = threshold;
+  }
   if (minimum > TOTAL_LIMIT) return null;
   const cost = sum(parts.map((part) => paid(part, Number(minimum))));
-  if (cost !== null && (minimum - BigInt(cost)) * PERCENT >= minimum * BigInt(target)) return Number(minimum);
+  if (!bufferedOnly && cost !== null && (minimum - BigInt(cost) - BigInt(targetProfit)) * PERCENT >= minimum * BigInt(targetMargin)) return Number(minimum);
   // Несколько округлённых комиссий иногда дают расход выше непрерывной формулы. Верхняя поправка — полкопейки на строку.
   const commissions = BigInt(parts.filter((p) => p.variable !== 0).length);
-  return amount(ceil((2n * BigInt(fixed) + commissions) * PERCENT, 2n * remainder));
+  const buffered = 2n * required + commissions;
+  const rounded = buffered > 0n ? ceil(buffered * PERCENT, 2n * remainder) : 0n;
+  return amount(rounded > minimum ? rounded : minimum);
 }
 
 function ratio(numerator: Money, denominator: Money): number | null {
@@ -217,9 +272,12 @@ export function calculateFinance(data: FinanceInput): FinanceTotals {
   const sale = new Map(data.sale.map((row) => [row.id, repeated.has(row.id) ? null : saleTotal(row, row.agreed ?? row.standard)]));
   const subtotal = data.sale.length ? sum([...sale.values()]) : null;
   const standard = data.sale.length && !repeated.size ? sum(data.sale.map((row) => saleTotal(row, row.standard))) : null;
-  const discount = subtotal === null ? null : !data.discount ? 0 : data.discount.kind === "amount" ? Math.min(subtotal, data.discount.value)
+  const change = subtotal === null ? null : !data.discount ? 0 : data.discount.kind === "amount" ? data.discount.value
     : amount(round(BigInt(subtotal) * BigInt(data.discount.value), PERCENT));
-  const revenue = data.agreedTotal ?? (subtotal !== null && discount !== null ? subtotal - discount : null);
+  const markup = data.discount?.direction === "markup";
+  const adjustment = change === null || subtotal === null ? null : markup ? change : -Math.min(subtotal, change);
+  const automaticRevenue = subtotal !== null && adjustment !== null ? amount(BigInt(subtotal) + BigInt(adjustment)) : null;
+  const revenue = data.agreedTotal ?? automaticRevenue;
   const staff = data.people.map((person) => ({ person, part: personPart(person, sale) }));
   const costs = data.expenses.map((row) => ({ row, part: expensePart(row) }));
   const parts = [...staff.map(({ part }) => part), ...costs.map(({ part }) => part)];
@@ -234,10 +292,30 @@ export function calculateFinance(data: FinanceInput): FinanceTotals {
   const fixed = sum(parts.map((part) => part.fixed));
   const variable = parts.reduce((total, part) => total + part.variable, 0);
   const targetImpossible = data.targetMargin !== null && variable + data.targetMargin >= Number(PERCENT);
+  const targetProfit = data.targetProfit ?? null;
+  const suggested = data.targetMargin === null ? null : minimumPrice(parts, fixed, variable, data.targetMargin);
+  const suggestedProfit = targetProfit === null ? null : minimumPrice(parts, fixed, variable, 0, targetProfit);
+  let recommended = (targetProfit !== null && suggestedProfit === null) || (data.targetMargin !== null && suggested === null) ||
+    (suggestedProfit === null && suggested === null) ? null : Math.max(suggested ?? 0, suggestedProfit ?? 0);
+  if (recommended !== null && targetProfit !== null && data.targetMargin !== null) {
+    const estimated = sum(parts.map((part) => paid(part, recommended)));
+    const profitAtRecommendation = estimated === null ? null : recommended - estimated;
+    if (profitAtRecommendation === null || profitAtRecommendation < targetProfit ||
+      BigInt(profitAtRecommendation) * PERCENT < BigInt(recommended) * BigInt(data.targetMargin)) {
+      const byMargin = minimumPrice(parts, fixed, variable, data.targetMargin, 0, true);
+      const byProfit = minimumPrice(parts, fixed, variable, 0, targetProfit, true);
+      recommended = byMargin === null || byProfit === null ? null : Math.max(byMargin, byProfit);
+    }
+  }
+  const negativePayments = staff.filter(({ part }) => {
+    const value = rawPaid(part, revenue);
+    return value !== null && value < 0;
+  }).map(({ person }) => person.id);
   return {
-    standard, subtotal, discount, revenue, sale: Object.fromEntries(sale), people, expenses, roles, staffTotal, expensesTotal, cost, profit,
+    standard, subtotal, discount: adjustment === null ? null : Math.max(0, -adjustment), adjustment, automaticRevenue,
+    revenue, sale: Object.fromEntries(sale), people, expenses, roles, staffTotal, expensesTotal, cost, profit,
     margin: ratio(profit, revenue), markup: ratio(profit, cost),
-    breakeven: minimumPrice(parts, fixed, variable, 0),
-    suggested: data.targetMargin === null ? null : minimumPrice(parts, fixed, variable, data.targetMargin), targetImpossible,
+    breakeven: minimumPrice(parts, fixed, variable, 0), suggested, suggestedProfit, recommended, targetImpossible,
+    profitTargetImpossible: targetProfit !== null && variable >= Number(PERCENT), negativePayments,
   };
 }

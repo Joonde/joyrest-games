@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateFinance, newFinanceInput, repeatedSaleIds, type FinanceExpense, type FinancePerson, type FinanceSale } from "./finance";
+import { calculateFinance, financeComplete, newFinanceInput, profitState, repeatedSaleIds, type FinanceExpense, type FinancePerson, type FinanceSale } from "./finance";
 
 const service = (id: string, agreed: number | null): FinanceSale => ({
   id, title: id, detail: "", includes: [], standard: null, agreed, source: null, minutes: null, quantity: 100, hourly: false, allowRepeat: false,
@@ -59,5 +59,39 @@ describe("внутренний финансовый калькулятор", () 
     expect(calculateFinance(data)).toMatchObject({ revenue: null, sale: { b: null }, people: { p: null } });
     expect(calculateFinance({ ...data, sale: [a, { ...b, allowRepeat: true }] })).toMatchObject({ revenue: 600, people: { p: 5 } });
     expect(calculateFinance({ ...data, sale: [a] })).toMatchObject({ revenue: 500, people: { p: null } });
+  });
+
+  it("считает дробные часы, доплату, бонус и удержание с точностью до копейки", () => {
+    const employee = person("ведущий", { kind: "hour", kopecks: 400_000 }, { minutes: 120, hours: 250,
+      extraPay: { extra: 100_000, bonus: 200_000, correction: -50_000, note: "Репетиция и удержание" } });
+    const data = { ...newFinanceInput(), title: "Расчёт", sale: [service("пакет", 4_000_000)], people: [employee] };
+    expect(calculateFinance(data)).toMatchObject({ people: { ведущий: 1_250_000 }, profit: 2_750_000 });
+    expect(calculateFinance({ ...data, people: [{ ...employee, hours: 101, extraPay: undefined }] })).toMatchObject({ people: { ведущий: 404_000 } });
+    const invalid = { ...data, people: [{ ...employee, extraPay: { extra: 0, bonus: 0, correction: -1_000_001, note: "" } }] };
+    const totals = calculateFinance(invalid);
+    expect(totals).toMatchObject({ cost: null, profit: null, breakeven: null, negativePayments: ["ведущий"] });
+    expect(financeComplete(invalid, totals)).toBe(false);
+  });
+
+  it("наценка и согласованный итог пересчитывают комиссию без повторной корректировки", () => {
+    const data = { ...newFinanceInput(), sale: [service("пакет", 4_000_000)], people: [person("менеджер", { kind: "percent", basisPoints: 500 })],
+      discount: { kind: "percent" as const, direction: "markup" as const, value: 1000 } };
+    expect(calculateFinance(data)).toMatchObject({ adjustment: 400_000, automaticRevenue: 4_400_000, revenue: 4_400_000, people: { менеджер: 220_000 } });
+    expect(calculateFinance({ ...data, agreedTotal: 4_500_000 })).toMatchObject({ automaticRevenue: 4_400_000, revenue: 4_500_000, people: { менеджер: 225_000 } });
+    expect(calculateFinance({ ...data, discount: { kind: "amount", direction: "markup", value: 1 } })).toMatchObject({ adjustment: 1, revenue: 4_000_001 });
+  });
+
+  it("считает обратную цену по прибыли и марже, включая комиссии, и показывает состояния результата", () => {
+    const data = { ...newFinanceInput(), title: "Обратный расчёт", sale: [service("пакет", 4_000_000)], expenses: [expense("расходы", 3_000_000)],
+      targetProfit: 1_000_000, targetMargin: 4000 };
+    const totals = calculateFinance(data);
+    expect(totals).toMatchObject({ suggested: 5_000_000, suggestedProfit: 4_000_000, recommended: 5_000_000 });
+    expect(profitState(totals, data.targetMargin)).toBe("warning");
+    expect(profitState(totals, 2500)).toBe("profit");
+    expect(profitState(calculateFinance({ ...data, agreedTotal: 3_000_000 }), null)).toBe("warning");
+    expect(profitState(calculateFinance({ ...data, agreedTotal: 2_000_000 }), null)).toBe("loss");
+    const commission = { ...data, people: [person("комиссия", { kind: "percent", basisPoints: 500 })] };
+    expect(calculateFinance(commission)).toMatchObject({ suggestedProfit: 4_210_527, suggested: 5_454_546, recommended: 5_454_546 });
+    expect(calculateFinance({ ...commission, targetMargin: 9500 })).toMatchObject({ targetImpossible: true, recommended: null });
   });
 });

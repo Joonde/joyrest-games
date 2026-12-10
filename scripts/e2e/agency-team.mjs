@@ -1,0 +1,142 @@
+// Браузерная приёмка команды агентства. Запускать только на локальном HTTPS с новой тестовой базой.
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { chromium } from "playwright";
+
+const base = new URL(process.env.E2E_BASE ?? "http://invalid.local");
+assert.equal(base.protocol, "https:");
+assert.equal(base.hostname, "127.0.0.1");
+const ownerEmail = process.env.E2E_ADMIN_EMAIL;
+const ownerPassword = process.env.E2E_ADMIN_PASSWORD;
+assert.ok(ownerEmail && ownerPassword);
+
+async function request(method, path, cookie, body, status = 200) {
+  const res = await fetch(new URL(path, base), {
+    method,
+    headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), "X-JoyRest": "1", Origin: base.origin, Cookie: cookie },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  assert.equal(res.status, status, `${method} ${path}`);
+  return res;
+}
+
+async function login(email, password) {
+  const res = await request("POST", "/api/auth/login", "", { email, password });
+  const cookie = res.headers.getSetCookie().find((line) => line.startsWith("__Host-jr_s="));
+  assert.ok(cookie);
+  return cookie.split(";")[0];
+}
+
+const owner = await login(ownerEmail, ownerPassword);
+const suffix = randomUUID().slice(0, 8);
+async function create(name, profession) {
+  const email = `agency-${profession}-${suffix}@example.com`;
+  const { account, temporaryPassword } = await (await request("POST", "/api/users", owner, { email, name, profession })).json();
+  const cookie = await login(email, temporaryPassword);
+  await request("POST", "/api/auth/password", cookie, { currentPassword: temporaryPassword, newPassword: temporaryPassword });
+  return { uid: account.uid, cookie };
+}
+
+const name = `Ведущий проверки ${suffix}`;
+const host = await create(name, "host");
+const sales = await create(`Менеджер проверки ${suffix}`, "sales");
+await request("POST", `/api/users/${sales.uid}/access`, owner, { role: "sales" });
+await request("GET", "/api/staff/profiles", sales.cookie, undefined, 403);
+await request("GET", "/api/calendar/team/status", host.cookie, undefined, 403);
+
+const chromiumPath = process.env.AGENCY_QA_CHROMIUM;
+const browser = await chromium.launch(chromiumPath ? {
+  executablePath: chromiumPath, ignoreDefaultArgs: ["--headless=old"], args: ["--no-sandbox", "--no-zygote", "--disable-dev-shm-usage"],
+} : {});
+
+async function pageFor(cookie, viewport, isMobile = false) {
+  const context = await browser.newContext({ viewport, isMobile, hasTouch: isMobile, locale: "ru-RU", ignoreHTTPSErrors: true });
+  await context.route(/^https?:\/\//, (route) => new URL(route.request().url()).origin === base.origin ? route.continue() : route.abort());
+  await context.addCookies([{ name: "__Host-jr_s", value: cookie.split("=")[1], url: base.origin, secure: true, httpOnly: true }]);
+  return context.newPage();
+}
+
+async function noOverflow(page) {
+  const sizes = await page.evaluate(() => [document.documentElement.clientWidth, document.documentElement.scrollWidth]);
+  assert.equal(sizes[0], sizes[1], "горизонтальная прокрутка страницы");
+}
+
+async function visible(locator, timeout = 20_000) {
+  await locator.waitFor({ state: "visible", timeout });
+}
+
+try {
+  const adminPage = await pageFor(owner, { width: 1366, height: 900 });
+  const salesPage = await pageFor(sales.cookie, { width: 390, height: 844 }, true);
+  const staffPage = await pageFor(host.cookie, { width: 390, height: 844 }, true);
+  await adminPage.goto(new URL("/studio/team?tab=manage", base).href);
+  const card = adminPage.locator(".people > li").filter({ hasText: name });
+  await visible(card.getByText("Тариф не установлен"));
+  const editor = card.locator("details");
+  await editor.locator("summary").click();
+  await editor.getByLabel("Опыт работы").selectOption("oneToThree");
+  await editor.getByLabel("Личный транспорт").selectOption("yes");
+  await editor.getByRole("button", { name: "Интерактивный", exact: true }).click();
+  await editor.getByLabel("Внутреннее описание").fill("Кадровое примечание для проверки");
+  await editor.getByLabel("Внутренний тариф").selectOption("mixed");
+  await editor.getByLabel("Сумма, ₽").fill("1500,50");
+  await editor.getByLabel("Процент от заказа", { exact: true }).fill("7,25");
+  await editor.getByRole("button", { name: "Сохранить карточку" }).click();
+  await visible(editor.getByText("Карточка сохранена."));
+  await adminPage.reload();
+  await visible(card.getByText(/1\s500,5\s₽\s\+\s7,25%/u));
+  await editor.locator("summary").click();
+  assert.equal(await editor.getByLabel("Личный транспорт").inputValue(), "yes");
+  assert.equal(await editor.getByRole("button", { name: "Интерактивный", exact: true }).getAttribute("aria-pressed"), "true");
+  await noOverflow(adminPage);
+
+  await staffPage.goto(new URL("/studio/team?tab=team", base).href);
+  await visible(staffPage.getByRole("heading", { name, exact: true }));
+  assert.equal(await staffPage.getByText("Кадровое примечание для проверки").count(), 0);
+  assert.equal(await staffPage.getByRole("complementary", { name: "Доступность команды" }).count(), 0);
+
+  const day = new Date(Date.now() + 3 * 3_600_000).toISOString().slice(0, 10);
+  const slot = { day, start: 0, end: 1440 };
+  await request("POST", "/api/calendar", host.cookie, { id: `available-${suffix}`, ...slot, kind: "free" });
+  await salesPage.goto(new URL("/studio/calendar", base).href);
+  const panel = salesPage.getByRole("complementary", { name: "Доступность команды" });
+  await panel.locator("summary").first().click();
+  const entry = panel.getByRole("link", { name: new RegExp(name, "u") });
+  const ownerEntry = adminPage.getByRole("complementary", { name: "Доступность команды" }).getByRole("link", { name: new RegExp(name, "u") });
+  await visible(entry.getByText("Свободен", { exact: true }));
+  await visible(ownerEntry.getByText("Свободен", { exact: true }));
+
+  const eventId = `agency-event-${suffix}`;
+  const event = { id: eventId, hostId: host.uid, ...slot, title: "Проверка календаря", clientName: "Закрытый тестовый клиент", place: "Площадка" };
+  const saved = await (await request("POST", "/api/events", owner, event)).json();
+  await request("POST", "/api/events/" + eventId + "/accept", host.cookie, { rev: saved.acceptRev });
+  await request("POST", "/api/calendar", host.cookie, { id: `busy-${suffix}`, ...slot, kind: "busy" });
+  await visible(entry.getByText(/Конфликт расписания/u));
+  await visible(ownerEntry.getByText(/Конфликт расписания/u));
+  assert.match(await entry.innerText(), /На мероприятии/u);
+  assert.equal(await panel.getByText(event.clientName).count(), 0);
+  await noOverflow(salesPage);
+  await request("POST", "/api/events/" + eventId + "/cancel", owner, {});
+  await visible(entry.getByText("Недоступен", { exact: true }));
+  await visible(ownerEntry.getByText("Недоступен", { exact: true }));
+  await entry.click();
+  await visible(salesPage.getByRole("heading", { name, exact: true }));
+  await salesPage.waitForFunction((id) => document.activeElement?.id === `team-member-${id}`, host.uid);
+
+  const remove = card.getByRole("button", { name: "Удалить из команды" });
+  const confirmation = adminPage.getByRole("dialog");
+  await remove.click();
+  await visible(confirmation.getByText(`Вы действительно хотите удалить участника ${name} из команды?`));
+  await confirmation.getByRole("button", { name: "Отмена", exact: true }).click();
+  await request("GET", "/api/team", host.cookie);
+  await remove.click();
+  await confirmation.getByRole("button", { name: "Да, удалить" }).click();
+  await visible(card.getByRole("button", { name: "Включить доступ" }));
+  await request("GET", "/api/team", host.cookie, undefined, 401);
+  const archived = await (await request("GET", "/api/events?scope=cancelled", owner)).json();
+  assert.equal(archived.events.find((item) => item.id === eventId)?.hostId, host.uid);
+  await visible(card.getByText(/1\s500,5\s₽\s\+\s7,25%/u));
+  console.log("Браузерная приёмка прошла: карточка и архив, три роли, две ширины, два контекста календаря и отзыв доступа.");
+} finally {
+  await browser.close();
+}

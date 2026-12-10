@@ -8,6 +8,7 @@ import { snapshot as bubSnapshot0 } from "../../src/mechanics/bublikator/rules/g
 import { World } from "../../src/mechanics/bublikator/rules/world.test-kit";
 import type { RoomManager } from "./room";
 import { cleanText } from "./staff";
+import { emptyStaffProfile, type StaffDirectory, type StaffStyle, type Tariff } from "../../src/core/agencyStaff";
 
 describe("комментарий к баллам", () => {
   it("одной строкой, без управляющих символов, до 200", () => {
@@ -48,6 +49,7 @@ describe.skipIf(!url)("квалификация, стаж и баллы на Pos
   const headers = (cookie: string) => ({ host: HOST, "x-joyrest": "1", origin: `https://${HOST}`, cookie });
   const post = (path: string, cookie: string, payload: object = {}) => app.inject({ method: "POST", url: path, headers: headers(cookie), payload });
   const get = (path: string, cookie: string) => app.inject({ method: "GET", url: path, headers: { host: HOST, cookie } });
+  const put = (path: string, cookie: string, payload: object) => app.inject({ method: "PUT", url: path, headers: headers(cookie), payload });
   const login = async (email: string, password: string) => cookieOf(await post("/api/auth/login", "", { email, password }));
 
   /** Игра ведущей Анны: phones телефонов, minutes минут от «Начать игру» до «Завершить». */
@@ -165,6 +167,45 @@ describe.skipIf(!url)("квалификация, стаж и баллы на Pos
     const again = (await get("/api/auth/me", anna)).json();
     expect(again.profile.level).toBeNull();
     expect(typeof again.profile.experienceSince).toBe("number");
+  });
+
+  it("внутренняя карточка хранит тарифы и стили отдельно от профиля и проверяет версию", async () => {
+    const directory = "/api/staff/profiles";
+    const stylesPath = "/api/staff/styles";
+    const path = `${directory}/${annaId}`;
+    expect((await get(directory, "")).statusCode).toBe(401);
+    expect((await get(directory, anna)).statusCode).toBe(403);
+    expect((await put(path, anna, emptyStaffProfile)).statusCode).toBe(403);
+    expect((await post(stylesPath, anna, { name: "Другой" })).statusCode).toBe(403);
+    const existing = await get(directory, owner);
+    expect(existing.headers["cache-control"]).toBe("no-store");
+    expect(existing.json<StaffDirectory>().members.find((m) => m.uid === annaId)?.profile).toEqual(emptyStaffProfile);
+    expect(existing.json<StaffDirectory>().styles).toHaveLength(12);
+    const added = await post(stylesPath, owner, { name: "Игровой  формат" });
+    expect(added.statusCode).toBe(200);
+    const { id } = added.json<StaffStyle>();
+    expect((await post(stylesPath, owner, { name: "игровой формат" })).statusCode).toBe(409);
+    expect((await put(`${stylesPath}/${id}`, owner, { name: "Командный формат" })).json()).toEqual({ id, name: "Командный формат" });
+
+    let profile = { ...emptyStaffProfile, styles: [id], note: "Внутреннее примечание", experience: "oneToThree" as const, transport: "no" as const };
+    const tariffs: Array<Tariff | null> = [
+      { kind: "hour", kopecks: 400000 }, { kind: "event", kopecks: 800000 }, { kind: "order", kopecks: 0 },
+      { kind: "percent", basisPoints: 500 }, { kind: "mixed", kopecks: 150000, basisPoints: 750 }, null,
+    ];
+    for (const tariff of tariffs) {
+      const request = { ...profile, tariff };
+      const saved = await put(path, owner, request);
+      expect(saved.statusCode, saved.body).toBe(200);
+      expect(saved.json()).toMatchObject({ ...request, revision: profile.revision + 1 });
+      expect((await put(path, owner, request)).statusCode).toBe(409);
+      profile = saved.json();
+      const loaded = (await get(directory, owner)).json<StaffDirectory>();
+      expect(loaded.members.find((m) => m.uid === annaId)?.profile.tariff).toEqual(tariff);
+    }
+    expect((await put(path, owner, { ...profile, styles: ["missing"] })).statusCode).toBe(400);
+    expect((await put(path, owner, { ...profile, tariff: { kind: "percent", basisPoints: 10100 } })).statusCode).toBe(400);
+    expect((await get("/api/team", anna)).body).not.toContain("Внутреннее примечание");
+    expect((await get("/api/auth/me", anna)).body).not.toContain("Внутреннее примечание");
   });
 
   it("баллы за игру: больше 10 телефонов и не меньше 40 минут; одна запись на сессию", async () => {

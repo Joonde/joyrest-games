@@ -6,6 +6,8 @@ import { ACCESS_ROLES, accessRoleTitle, isAccessRole, type AccessRole } from "..
 import { PROFESSIONS, professionOf, professionTitle, type Profession } from "../core/professions";
 import { retentionCutoff, SESSION_RETENTION_DAYS } from "../core/retention";
 import { dayTitle, rangeLabel } from "../core/calendar";
+import { tariffLabel } from "../core/agencyStaff";
+import type { TeamStatusRow } from "../core/agencyAvailability";
 import {
   edition,
   authService,
@@ -28,6 +30,8 @@ import { ActionMenu, type MenuAction } from "../components/Menu";
 import { ListSkeleton } from "../components/Skeleton";
 import { LoadFailedInline } from "../components/Status";
 import { Toast, useToast } from "../components/Toast";
+import { AvailabilityLabel, TeamAvatar } from "../components/team/TeamAvailability";
+import { StaffProfileEditor, StaffStylesEditor } from "../components/team/StaffProfileEditor";
 import { LevelDialog, PointsDialog } from "./HostStaff";
 
 
@@ -106,10 +110,10 @@ export function useHostAdmin(profile: UserProfile, update: (fn: (list: HostAccou
       await usersRepo.setHostActive(host.uid, active);
       update((list) => list.map((h) => (h.uid === host.uid ? { ...h, active } : h)));
       setToDisable(null);
-      showToast(active ? `${host.name}: доступ включён` : `${host.name}: доступ отключён`);
+      showToast(active ? `${host.name}: доступ включён` : TEAM_ROLES ? `${host.name}: удалён из команды` : `${host.name}: доступ отключён`);
     } catch {
       if (active) showToast("Не удалось включить. Проверьте интернет.");
-      else setDialogError("Не удалось отключить. Проверьте интернет и попробуйте снова.");
+      else setDialogError("Не удалось изменить доступ. Проверьте интернет и попробуйте снова.");
     } finally {
       setBusyUid(null);
     }
@@ -187,7 +191,7 @@ export function useHostAdmin(profile: UserProfile, update: (fn: (list: HostAccou
     const isHostPro = host.role !== "admin" && professionOf(host.profession) === "host";
     return [
       ...(host.role === "admin" || professionOf(host.profession) === "host" ? [{ label: "Итоги игр", to: `/studio/host-games?uid=${encodeURIComponent(host.uid)}` }] : []),
-      ...(withActive && permissions.canSetHostActive(profile, host) ? [{ label: host.active ? "Отключить доступ" : "Включить доступ", onClick: () => toggleActive(host) }] : []),
+      ...(withActive && permissions.canSetHostActive(profile, host) ? [{ label: host.active ? (TEAM_ROLES ? "Удалить из команды" : "Отключить доступ") : "Включить доступ", onClick: () => toggleActive(host) }] : []),
       ...(staffRepo && isHostPro
         ? [
             { label: "Квалификация и стаж", onClick: () => setToLevel(host) },
@@ -227,8 +231,8 @@ export function useHostAdmin(profile: UserProfile, update: (fn: (list: HostAccou
 
       <ConfirmDialog
         open={toDisable !== null}
-        title="Отключить доступ?"
-        confirmLabel="Отключить"
+        title={TEAM_ROLES ? `Вы действительно хотите удалить участника ${toDisable?.name ?? ""} из команды?` : "Отключить доступ?"}
+        confirmLabel={TEAM_ROLES ? "Да, удалить" : "Отключить"}
         busy={busyUid !== null}
         error={dialogError}
         onConfirm={() => toDisable && void setActive(toDisable, false)}
@@ -353,13 +357,17 @@ export function useHostAdmin(profile: UserProfile, update: (fn: (list: HostAccou
  * `/studio/team?tab=manage`): добавить, отключить, квалификация, баллы, доступ к базе площадок.
  * Любое изменение — только после подтверждения.
  */
-export function HostsManager({ profile }: { profile: UserProfile }) {
+export function HostsManager({ profile, availability }: { profile: UserProfile; availability?: TeamStatusRow[] | null }) {
   const [hosts, retry, update] = useLoad(() => usersRepo.listHosts(), []);
+  const [directory, reloadDirectory, updateDirectory] = useLoad(() => staffRepo?.profiles() ?? Promise.resolve(null), []);
   const cleanup = useSessionCleanup();
   const admin = useHostAdmin(profile, update);
   const [group, setGroup] = useState<"hosts" | "pros">("hosts");
 
   const allHosts = hosts.status === "ready" ? hosts.data : [];
+  const staff = directory.status === "ready" ? directory.data : null;
+  const detailsByUid = new Map(staff?.members.map((m) => [m.uid, m] as const));
+  const availabilityByUid = new Map(availability?.map((row) => [row.uid, row] as const));
   const shownHosts = allHosts.filter((h) => (group === "hosts" ? h.role === "admin" || professionOf(h.profession) === "host" : h.role !== "admin" && professionOf(h.profession) !== "host"));
 
   return (
@@ -371,6 +379,7 @@ export function HostsManager({ profile }: { profile: UserProfile }) {
           onCreated={(result) => {
             admin.setCreated({ ...result, kind: "created" });
             update((list) => [result.account, ...list]);
+            if (staffRepo) reloadDirectory();
           }}
         />
       )}
@@ -398,20 +407,33 @@ export function HostsManager({ profile }: { profile: UserProfile }) {
         {hosts.status === "ready" && shownHosts.length === 0 && <p className="muted">{group === "hosts" ? "Ведущих пока нет." : "Пока никого: добавьте человека выше и выберите профессию."}</p>}
         {hosts.status === "loading" && <ListSkeleton count={2} bare />}
         {hosts.status === "error" && <LoadFailedInline onRetry={retry} />}
+        {staffRepo && directory.status === "error" && <LoadFailedInline onRetry={reloadDirectory} />}
+        {staff && <StaffStylesEditor styles={staff.styles} onSaved={(style) => updateDirectory((data) => {
+          if (!data) return data;
+          const styles = [...data.styles.filter((s) => s.id !== style.id), style].sort((a, b) => a.name.localeCompare(b.name, "ru"));
+          return { ...data, styles };
+        })} />}
         {hosts.status === "ready" && (
           <ul className="people">
             {shownHosts.map((host) => {
               const actions = admin.actionsFor(host);
+              const details = detailsByUid.get(host.uid);
+              const status = host.active ? availabilityByUid.get(host.uid) : undefined;
               return (
                 <li key={host.uid} className={host.active ? undefined : "people__item--off"}>
                   <div className="people__text">
-                    <span className="people__name line-clamp">{host.name}</span>
+                    <span className="staff-ident">
+                      {staffRepo && <TeamAvatar uid={host.uid} name={host.name} avatar={details?.avatar} status={status?.status} />}
+                      <span className="people__name line-clamp">{host.name}</span>
+                    </span>
                     <span className="muted small line-clamp">{host.email || "почта не указана"}</span>
                     <span className="small">
                       {host.role === "admin" ? "Администратор" : professionTitle(host.profession)} ·{" "}
                       <span className={host.active ? "success" : "error"}>{host.active ? "активен" : "отключён"}</span>
                     </span>
                     {host.role !== "admin" && accessRoleTitle(host.accessRole) && <span className="small role-tag">Роль: {accessRoleTitle(host.accessRole)}</span>}
+                    {status && <AvailabilityLabel member={status} />}
+                    {details && <span className="small">{tariffLabel(details.profile.tariff)}</span>}
                     {staffRepo && host.role !== "admin" && professionOf(host.profession) === "host" && (
                       <ul className="meta" aria-label={`Квалификация и баллы: ${host.name}`}>
                         <li>{levelTitle(host.level) ?? "Без квалификации"}</li>
@@ -420,11 +442,14 @@ export function HostsManager({ profile }: { profile: UserProfile }) {
                         {venuesRepo && host.venueAccess && <li>База площадок</li>}
                       </ul>
                     )}
+                    {details && staff && <StaffProfileEditor member={details} styles={staff.styles} onRefresh={reloadDirectory} onSaved={(profile) => {
+                      updateDirectory((data) => data && ({ ...data, members: data.members.map((m) => m.uid === details.uid ? { ...m, profile } : m) }));
+                    }} />}
                   </div>
                   {permissions.canSetHostActive(profile, host) && (
                     <div className="people__actions">
                       <button type="button" className="btn btn--secondary" disabled={admin.busyUid === host.uid} onClick={() => admin.toggleActive(host)}>
-                        {host.active ? "Отключить" : "Включить"}
+                        {host.active ? (TEAM_ROLES ? "Удалить из команды" : "Отключить") : "Включить доступ"}
                       </button>
                       {actions.length > 0 && <ActionMenu icon="dots" label={`Действия: ${host.name}`} actions={actions} />}
                     </div>

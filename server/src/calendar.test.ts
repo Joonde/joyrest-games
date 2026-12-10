@@ -1,7 +1,9 @@
 import { resolve } from "node:path";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { availabilityOf } from "../../src/core/calendar";
+import { addDays, availabilityOf, todayMoscow } from "../../src/core/calendar";
+import type { TeamStatusRow } from "../../src/core/agencyAvailability";
+import { eventSpan } from "../../src/core/events";
 import type { AvailabilityEntry } from "../../src/data/types";
 import { setAdminPassword } from "./admin-password";
 import { buildApp } from "./app";
@@ -121,6 +123,46 @@ describe.skipIf(!url)("календарь на PostgreSQL", () => {
     // Повтор удаления — успех.
     expect((await del("/api/calendar/bk1", owner)).statusCode).toBe(200);
     expect((await del("/api/calendar/a2", anna)).statusCode).toBe(200);
+  });
+
+  it("сводка команды учитывает принятые назначения и сохраняет историю при исключении", async () => {
+    const path = "/api/calendar/team/status";
+    const email = "status@example.com";
+    const created = (await post("/api/users", owner, { email, name: "Ведущий проверки" })).json();
+    const uid = created.account.uid as string;
+    const host = await login(email, created.temporaryPassword);
+    const today = todayMoscow();
+    const event = { day: today, start: 0, end: 1440 };
+    const span = eventSpan(event)!;
+    expect((await get(path, "")).statusCode).toBe(401);
+    expect((await get(path, host)).statusCode).toBe(403);
+    expect((await post("/api/calendar", host, { id: "agency-block", ...event, kind: "busy", note: "Личное" })).statusCode).toBe(200);
+    await sql`insert into events (id, host_id, day, start_min, end_min, starts_at, ends_at, title, client_name)
+      values ('agency-status', ${uid}, ${today}, 0, 1440, ${new Date(span.from)}, ${new Date(span.to)}, 'Вечер', 'Закрытые сведения')`;
+    async function read() {
+      const response = await get(path, owner);
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.headers["cache-control"]).toBe("no-store");
+      expect(response.body).not.toMatch(/Закрытые сведения|Личное/);
+      return response.json<{ members: TeamStatusRow[] }>().members.find((m) => m.uid === uid);
+    }
+    expect(await read()).toMatchObject({ status: "busy", current: false, conflict: false, events: [] });
+    expect((await post("/api/events/agency-status/accept", host)).statusCode).toBe(200);
+    expect(await read()).toMatchObject({ status: "booked", current: true, conflict: true, events: [event] });
+    const nextDay = addDays(today, 1);
+    await sql`update events set day = ${nextDay} where id = 'agency-status'`;
+    expect(await read()).toMatchObject({ status: "busy", events: [] });
+    await sql`update events set day = ${today} where id = 'agency-status'`;
+    expect((await post("/api/events/agency-status/cancel", owner)).statusCode).toBe(200);
+    expect(await read()).toMatchObject({ status: "busy", events: [] });
+
+    expect((await post(`/api/users/${uid}/active`, owner, { active: false })).statusCode).toBe(200);
+    expect(await read()).toBeUndefined();
+    expect((await get("/api/team", host)).statusCode).toBe(401);
+    expect(await sql`select host_id from events where id = 'agency-status'`).toEqual([{ host_id: uid }]);
+    expect((await post(`/api/users/${uid}/active`, owner, { active: true })).statusCode).toBe(200);
+    expect(await read()).toMatchObject({ status: "busy" });
+    expect((await del("/api/events/agency-status", owner)).statusCode).toBe(200);
   });
 
   it("планировщик: мероприятие занимает время ведущего, ведущий видит только свои, отмена и возврат", async () => {

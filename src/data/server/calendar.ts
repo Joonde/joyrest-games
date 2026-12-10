@@ -1,5 +1,6 @@
 /** Календарь команды на своём сервере: `/api/calendar...` (CLAUDE.md, раздел 3, «Календарь»). */
 import type { CalendarRepository } from "../contracts";
+import type { TeamStatusRow } from "../../core/agencyAvailability";
 import type { AvailabilityEntry, CalendarMember } from "../types";
 import { api, asRecord, asText } from "./api";
 
@@ -32,6 +33,9 @@ export const serverCalendarRepository: CalendarRepository = {
   async team(from, to) {
     const data = asRecord(await api("GET", `/api/calendar/team?${range(from, to)}`));
     return { members: list(data.members).map(parseMember), entries: list(data.entries).map(parseEntry) };
+  },
+  async teamStatus() {
+    return (await api<{ members: TeamStatusRow[] }>("GET", "/api/calendar/team/status")).members;
   },
   async save(entry) {
     return parseEntry(await api("POST", "/api/calendar", entry));

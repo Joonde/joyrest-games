@@ -4,7 +4,9 @@
  * вручную — владелец с комментарием. Баллы видит только владелец.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { randomUUID } from "node:crypto";
 import type { Sql } from "postgres";
+import { EXPERIENCE, MAX_STAFF_AMOUNT, STAFF_NOTE_MAX, STAFF_STYLE_LIMIT, STAFF_STYLE_MAX, TRANSPORT, emptyStaffProfile, type AgencyStaffProfile, type StaffStyle, type Tariff } from "../../src/core/agencyStaff";
 import { gamePoints, isValidManualPoints, MIN_ANSWERED_STEPS, MIN_PLAYED_ROUNDS, roomGamePoints } from "../../src/core/points";
 import * as permissions from "../../src/data/permissions";
 import { actorOf, apiGuard, levelOf, sessionUser, type SessionRow } from "./auth";
@@ -105,6 +107,34 @@ interface PointsRow {
   created_at: Date;
 }
 
+function whole(value: unknown, max: number): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= max;
+}
+
+function readTariff(value: unknown): Tariff | null {
+  if (!isRecord(value)) return null;
+  const { kind, kopecks, basisPoints } = value;
+  if (kind === "percent") return whole(basisPoints, 10_000) ? { kind, basisPoints } : null;
+  if (!whole(kopecks, MAX_STAFF_AMOUNT)) return null;
+  if (kind === "hour" || kind === "event" || kind === "order") return { kind, kopecks };
+  return kind === "mixed" && whole(basisPoints, 10_000) ? { kind, kopecks, basisPoints } : null;
+}
+
+function readAgencyProfile(value: unknown): AgencyStaffProfile | null {
+  if (!isRecord(value)) return null;
+  const { revision, experience, transport, styles, note, tariff } = value;
+  if (!whole(revision, Number.MAX_SAFE_INTEGER - 1) || typeof note !== "string" || note.length > STAFF_NOTE_MAX ||
+    !Array.isArray(styles) || styles.length > STAFF_STYLE_LIMIT || !styles.every((id) => typeof id === "string" && ID.test(id)) ||
+    (experience !== null && (typeof experience !== "string" || !Object.hasOwn(EXPERIENCE, experience))) ||
+    (transport !== null && (typeof transport !== "string" || !Object.hasOwn(TRANSPORT, transport)))) return null;
+  const parsed = readTariff(tariff);
+  if (tariff !== null && !parsed) return null;
+  return {
+    revision, experience: experience as AgencyStaffProfile["experience"], transport: transport as AgencyStaffProfile["transport"],
+    styles: [...new Set<string>(styles)], note: note.trim(), tariff: parsed,
+  };
+}
+
 export function registerStaff(app: FastifyInstance, options: StaffOptions): void {
   const { sql } = options;
 
@@ -131,6 +161,64 @@ export function registerStaff(app: FastifyInstance, options: StaffOptions): void
     async function hostExists(id: string): Promise<boolean> {
       if (!ID.test(id)) return false;
       return (await sql`select 1 from users where id = ${id}`).length > 0;
+    }
+
+    api.get("/api/staff/profiles", async (request, reply) => {
+      reply.header("Cache-Control", "no-store");
+      if (!(await requireAdmin(request, reply))) return reply;
+      const [members, styles] = await Promise.all([
+        sql<{ uid: string; avatar: string | null; experience_since: string | null; agency_profile: unknown }[]>`
+          select id as uid, avatar_sha as avatar, to_char(experience_since, 'YYYY-MM-DD') as experience_since, agency_profile from users`,
+        sql<StaffStyle[]>`select id, name from agency_staff_styles order by name`,
+      ]);
+      return { members: members.map((m) => ({
+        uid: m.uid, avatar: m.avatar, experienceSince: m.experience_since, profile: readAgencyProfile(m.agency_profile) ?? emptyStaffProfile,
+      })), styles };
+    });
+
+    api.put<{ Params: { id: string }; Body: unknown }>("/api/staff/profiles/:id", { bodyLimit: 16_384 }, async (request, reply) => {
+      if (!(await requireAdmin(request, reply))) return reply;
+      const id = request.params.id;
+      if (!(await hostExists(id))) return fail(reply, 404, "not-found");
+      const profile = readAgencyProfile(request.body);
+      if (!profile) return fail(reply, 400, "invalid-argument");
+      if (profile.styles.length > 0) {
+        const styles = await sql`select id from agency_staff_styles where id in ${sql(profile.styles)}`;
+        if (styles.length !== profile.styles.length) return fail(reply, 400, "invalid-argument");
+      }
+      const updated = { ...profile, revision: profile.revision + 1 };
+      const rows = await sql`
+        update users set agency_profile = ${sql.json(updated as never)} where id = ${id}
+          and coalesce((agency_profile->>'revision')::bigint, 0) = ${profile.revision} returning id`;
+      if (!rows.length) return fail(reply, 409, "conflict");
+      reply.header("Cache-Control", "no-store");
+      return updated;
+    });
+
+    api.route<{ Params: { id?: string }; Body: unknown }>({
+      method: "POST", url: "/api/staff/styles", bodyLimit: 1024, handler: saveStyle,
+    });
+    api.route<{ Params: { id?: string }; Body: unknown }>({
+      method: "PUT", url: "/api/staff/styles/:id", bodyLimit: 1024, handler: saveStyle,
+    });
+
+    async function saveStyle(request: FastifyRequest<{ Params: { id?: string }; Body: unknown }>, reply: FastifyReply) {
+      if (!(await requireAdmin(request, reply))) return reply;
+      const body = isRecord(request.body) ? request.body : {};
+      const name = typeof body.name === "string" ? body.name.normalize("NFC").trim().replace(/\s+/gu, " ") : "";
+      if (!name || name.length > STAFF_STYLE_MAX || /[\u0000-\u001f\u007f]/u.test(name)) return fail(reply, 400, "invalid-argument");
+      const nameKey = name.toLocaleLowerCase("ru-RU");
+      const id = request.params?.id;
+      if (id !== undefined && !ID.test(id)) return fail(reply, 404, "not-found");
+      try {
+        const [style] = id === undefined
+          ? await sql<StaffStyle[]>`insert into agency_staff_styles (id, name, name_key) values (${randomUUID()}, ${name}, ${nameKey}) returning id, name`
+          : await sql<StaffStyle[]>`update agency_staff_styles set name = ${name}, name_key = ${nameKey} where id = ${id} returning id, name`;
+        return style ?? fail(reply, 404, "not-found");
+      } catch (error) {
+        if (isRecord(error) && error.code === "23505") return fail(reply, 409, "already-exists");
+        throw error;
+      }
     }
 
     // Квалификация и «опыт с». level: null — снять; experienceSince: "ГГГГ-ММ-ДД" или null — с даты добавления.

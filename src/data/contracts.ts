@@ -6,6 +6,8 @@ import type { SuggestionValue, TeamSuggestions } from "../core/teamSuggestions";
  * а остальной код не меняется. Firebase-типы сюда не попадают.
  */
 import type { ActivityPage } from "../core/activity";
+import type { AgencyStaffProfile, StaffDirectory, StaffStyle } from "../core/agencyStaff";
+import type { TeamStatusRow } from "../core/agencyAvailability";
 import type { ProgramAction } from "../core/program";
 import type { HardwareBinding } from "../core/hardware";
 import type {
@@ -365,6 +367,7 @@ export interface CalendarRepository {
   mine(from: string, to: string): Promise<AvailabilityEntry[]>;
   /** Только владелец: вся команда и её записи. */
   team(from: string, to: string): Promise<{ members: CalendarMember[]; entries: AvailabilityEntry[] }>;
+  teamStatus(): Promise<TeamStatusRow[]>;
   /** Своя отметка «свободен» или «занят» (новая или правка). */
   save(entry: { id: string; day: string; start: number; end: number; kind: "free" | "busy"; note: string }): Promise<AvailabilityEntry>;
   /** Владелец закрепляет время за человеком. */
@@ -642,6 +645,9 @@ export interface ProposalsRepository {
  * Сумма баллов приходит в listHosts (HostAccount.points).
  */
 export interface StaffRepository {
+  profiles(): Promise<StaffDirectory>;
+  saveProfile(uid: string, profile: AgencyStaffProfile): Promise<AgencyStaffProfile>;
+  saveStyle(name: string, id?: string): Promise<StaffStyle>;
   /** experienceSince — «ГГГГ-ММ-ДД» или null (с даты добавления). */
   setLevel(uid: string, level: HostLevel | null, experienceSince: string | null): Promise<void>;
   listPoints(uid: string): Promise<{ total: number; items: PointsEntry[] }>;

@@ -6,7 +6,8 @@
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Sql } from "postgres";
-import { cleanNote, dayIndex, dayInWindow, dayOf, isKind, PER_DAY_MAX, RANGE_MAX_DAYS, todayMoscow, validTime } from "../../src/core/calendar";
+import { addDays, cleanNote, dayIndex, dayInWindow, dayOf, isKind, PER_DAY_MAX, RANGE_MAX_DAYS, todayMoscow, validTime } from "../../src/core/calendar";
+import { memberStatus, type PersonalInterval, type TeamInterval, type TeamStatusRow } from "../../src/core/agencyAvailability";
 import { professionOf } from "../../src/core/professions";
 import * as permissions from "../../src/data/permissions";
 import type { AvailabilityEntry, CalendarMember } from "../../src/data/types";
@@ -50,6 +51,16 @@ export function entryOf(row: Row): AvailabilityEntry {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function intervalsByMember<T extends { uid: string }>(rows: readonly T[]): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const group = groups.get(row.uid);
+    if (group) group.push(row);
+    else groups.set(row.uid, [row]);
+  }
+  return groups;
 }
 
 /** Окно запроса: from ≤ to, не больше 62 дней; захватываем и прошлый день (вечер за полночь). */
@@ -135,6 +146,35 @@ export function registerCalendar(app: FastifyInstance, options: CalendarOptions)
         owner: isOwner(p.id) || p.role === "admin",
       }));
       return { members, entries: rows.map(entryOf) };
+    });
+
+    api.get("/api/calendar/team/status", async (request, reply) => {
+      reply.header("Cache-Control", "no-store");
+      if (!(await requireUser(request, reply, (u) => permissions.canViewTeamCalendar(actorOf(u))))) return reply;
+      const current = now();
+      const day = todayMoscow(current);
+      const previous = addDays(day, -1);
+      const tomorrow = addDays(day, 1);
+      const [people, intervals, events] = await Promise.all([
+        sql<{ uid: string; name: string; avatar: string | null; role: string; profession: string | null }[]>`
+          select id as uid, name, avatar_sha as avatar, role, profession from users where active order by name`,
+        sql<(PersonalInterval & { uid: string })[]>`
+          select user_id as uid, to_char(day, 'YYYY-MM-DD') as day, start_min as start, end_min as end, kind
+          from availability where day between ${previous} and ${tomorrow}
+            and (kind in ('free', 'busy') or (kind = 'booked' and id not like 'ev-%'))`,
+        sql<(TeamInterval & { uid: string })[]>`
+          select host_id as uid, to_char(day, 'YYYY-MM-DD') as day, start_min as start, end_min as end
+          from events where day between ${previous} and ${day} and accepted_at is not null
+            and cancelled_at is null and declined_at is null and held is distinct from false
+          order by day, start_min`,
+      ]);
+      const personal = intervalsByMember(intervals);
+      const assigned = intervalsByMember(events);
+      const members: TeamStatusRow[] = people.map((p) => ({
+        uid: p.uid, name: p.name, avatar: p.avatar, profession: professionOf(p.profession), owner: isOwner(p.uid) || p.role === "admin",
+        ...memberStatus(personal.get(p.uid) ?? [], (assigned.get(p.uid) ?? []).map(({ day, start, end }) => ({ day, start, end })), current),
+      }));
+      return { members };
     });
 
     // Своя отметка «свободен» или «занят». id создаёт браузер: повтор — та же запись (правка).

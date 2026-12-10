@@ -43,6 +43,7 @@ import { MonthGrid, MonthHeader, monthRange, newId, Pill, shiftMonth, TimeSelect
 import { alreadyText, entryKey, pendingDays, planRepeat, repeatKey, saveErrorText, splitSaved, type RepeatPlan } from "./calendarRepeat";
 import { EventDrafts, EventForm, Planner, type EventDraft } from "./Planner";
 import { studioActions } from "./Studio";
+import { TeamAvailabilityPanel, useTeamAvailability } from "../../components/team/TeamAvailability";
 
 const KIND_COLORS: Record<AvailabilityKind, string> = { free: brand.sage, busy: brand.coral, booked: brand.gold };
 const STATUS_COLORS: Record<MemberStatus, string> = { free: brand.sage, partial: brand.gold, unknown: brand.taupe, busy: brand.coral };
@@ -60,6 +61,7 @@ type Tab = "who" | "events" | "mine";
 function CalendarPage({ profile }: { profile: UserProfile }) {
   const [params, setParams] = useSearchParams();
   const owner = permissions.canViewTeamCalendar(profile);
+  const availability = useTeamAvailability(owner);
   const asked = params.get("tab");
   const tab: Tab = asked === "events" && eventsRepo ? "events" : asked === "mine" || !owner ? "mine" : "who";
   const [toast, showToast] = useToast();
@@ -70,7 +72,7 @@ function CalendarPage({ profile }: { profile: UserProfile }) {
     { id: "mine", label: "Мой календарь" },
   ];
   return (
-    <main className="page">
+    <main className={owner && calendarRepo ? "page page--wide" : "page"}>
       <TopBar title="Календарь" actions={actions} />
       {!calendarRepo ? (
         <p className="muted">Календарь доступен на своём сервере JoyRest.</p>
@@ -79,7 +81,8 @@ function CalendarPage({ profile }: { profile: UserProfile }) {
           {items.length > 1 && (
             <Tabs idPrefix="calendar" label="Календарь" value={tab} onChange={(next) => setParams({ tab: next }, { replace: true })} items={items} />
           )}
-          <div id={`calendar-panel-${tab}`} role={items.length > 1 ? "tabpanel" : undefined} className="stack">
+          <div className={owner ? "team-workspace" : undefined}>
+            <div id={`calendar-panel-${tab}`} role={items.length > 1 ? "tabpanel" : undefined} className="stack">
             {tab === "who" ? (
               <WhoCan
                 me={profile.uid}
@@ -102,6 +105,8 @@ function CalendarPage({ profile }: { profile: UserProfile }) {
             ) : (
               <MyCalendar onToast={showToast} />
             )}
+            </div>
+            {owner && <TeamAvailabilityPanel {...availability} />}
           </div>
         </>
       )}

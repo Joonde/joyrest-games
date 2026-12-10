@@ -820,6 +820,95 @@ a {
   margin-top: 8px;
 }
 
+.staff-ident {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.staff-style-options {
+  min-width: 0;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.team-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.team-workspace > * { min-width: 0; }
+.team-workspace > .team-sidebar { grid-row: 1; }
+
+@media (min-width: 900px) {
+  .team-workspace { grid-template-columns: minmax(0, 1fr) minmax(240px, 30%); }
+  .team-workspace > .team-sidebar { grid-row: auto; }
+}
+
+.team-sidebar__members,
+.team-sidebar__times {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.team-sidebar__members { display: grid; gap: 8px; }
+.team-sidebar__times { padding-inline-start: 42px; }
+
+.team-sidebar__person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.team-mini-avatar {
+  position: relative;
+  border-radius: 50%;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  background: var(--color-surface-alt);
+}
+
+.team-mini-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.team-status-label { display: block; font-size: 0.875rem; }
+.team-status-label b { color: var(--color-danger); }
+
+.team-card__avatar-wrap {
+  position: relative;
+  margin-top: -48px;
+  width: 96px;
+}
+
+.team-card__avatar-wrap .team-card__avatar { margin-top: 0; }
+
+.team-status-dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--color-surface);
+  border-radius: 50%;
+  background: #827e78;
+}
+
+.team-status-dot--free { background: #378552; }
+.team-status-dot--booked { background: #d3a132; }
+.team-status-dot--busy { background: #c24e4e; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .team-status-dot--booked { animation: team-status-pulse 2.8s ease-in-out infinite; }
+  @keyframes team-status-pulse { 50% { box-shadow: 0 0 0 3px #d3a13255; } }
+}
+
 .people__name {
   font-weight: 600;
 }

@@ -1426,6 +1426,7 @@ function EventCard({
             )
           )}
           {(owner || mine) && <EventHistory id={event.id} />}
+          {admin && <Link className="btn btn--secondary btn--block" to={`/studio/finance?event=${encodeURIComponent(event.id)}`}>Финансовый калькулятор</Link>}
           {owner && (event.clientPhone || event.clientName) && (
             <Link className="btn btn--quiet btn--block" to={`/studio/clients?q=${encodeURIComponent(event.clientPhone || event.clientName)}`}>
               👤 Карточка клиента

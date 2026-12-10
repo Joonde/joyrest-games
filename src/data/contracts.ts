@@ -8,6 +8,7 @@ import type { SuggestionValue, TeamSuggestions } from "../core/teamSuggestions";
 import type { ActivityPage } from "../core/activity";
 import type { AgencyStaffProfile, StaffDirectory, StaffStyle } from "../core/agencyStaff";
 import type { TeamStatusRow } from "../core/agencyAvailability";
+import type { FinanceCatalog, FinanceDraft, FinanceDraftSummary, FinanceEventSeed, FinanceEventSummary, FinanceInput, FinanceStaff, PriceQuote, PriceSelection } from "../core/finance";
 import type { ProgramAction } from "../core/program";
 import type { HardwareBinding } from "../core/hardware";
 import type {
@@ -653,6 +654,17 @@ export interface StaffRepository {
   listPoints(uid: string): Promise<{ total: number; items: PointsEntry[] }>;
   /** Шаг 0,5, от −100 до 100, комментарий обязателен. */
   addPoints(uid: string, points: number, reason: string): Promise<void>;
+}
+
+export interface FinanceRepository {
+  context(): Promise<{ catalog: FinanceCatalog; people: FinanceStaff[] }>;
+  events(q: string): Promise<FinanceEventSummary[]>;
+  event(id: string): Promise<FinanceEventSeed>;
+  quotes(selections: PriceSelection[]): Promise<Array<PriceQuote | null>>;
+  list(q: string, skip: number): Promise<{ drafts: FinanceDraftSummary[]; more: boolean }>;
+  get(id: string): Promise<FinanceDraft>;
+  save(id: string, revision: number, data: FinanceInput): Promise<FinanceDraft>;
+  remove(id: string, revision: number): Promise<void>;
 }
 
 export interface ResultsRepository {

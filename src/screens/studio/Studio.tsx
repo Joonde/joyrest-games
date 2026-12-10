@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { experienceLabel, levelTitle } from "../../core/levels";
-import { activityRepo, authService, calendarRepo, clientsRepo, permissions, sessionsRepo, teamRepo, tracksRepo, venuesRepo, videosRepo, finaleRepo, photosRepo, decksRepo, type AuthUser, type UserProfile } from "../../data";
+import { activityRepo, authService, calendarRepo, clientsRepo, financeRepo, permissions, sessionsRepo, teamRepo, tracksRepo, venuesRepo, videosRepo, finaleRepo, photosRepo, decksRepo, type AuthUser, type UserProfile } from "../../data";
 import { HostGate } from "../../components/HostGate";
 import { StudioSkeleton } from "../../components/Skeleton";
 import { Tabs, type TabItem } from "../../components/Tabs";
@@ -71,6 +71,7 @@ export function studioActions(profile: UserProfile): TopBarAction[] {
       : []),
     // База клиентов — только свой сервер, владелец и менеджер по продажам: все, кто оставлял заявки.
     ...(clientsRepo && permissions.canManageClients(profile) ? [{ label: "Клиенты", to: "/studio/clients" }] : []),
+    ...(financeRepo && permissions.canManageHosts(profile) ? [{ label: "Финансовый калькулятор", to: "/studio/finance" }] : []),
     // Отзывы гостей — только свой сервер: ведущему о своих мероприятиях, владельцу — все.
     ...(finaleRepo && permissions.canReadReviews(profile, profile.uid) ? [{ label: "Отзывы", to: "/studio/reviews" }] : []),
     ...(photosRepo && permissions.canViewEventPhotos(profile, profile.uid) ? [{ label: "Фотоотчёты", to: "/studio/photos" }] : []),

@@ -23,6 +23,7 @@ const ChangePassword = lazy(() =>
 const Team = lazy(() => import("./screens/studio/Team").then((m) => ({ default: m.Team })));
 const Activity = lazy(() => import("./screens/studio/Activity").then((m) => ({ default: m.Activity })));
 const Calendar = lazy(() => import("./screens/studio/Calendar").then((m) => ({ default: m.Calendar })));
+const Finance = lazy(() => import("./screens/studio/Finance").then((m) => ({ default: m.Finance })));
 const ReviewPage = lazy(() => import("./screens/ReviewPage").then((m) => ({ default: m.ReviewPage })));
 const PollPage = lazy(() => import("./screens/PollPage").then((m) => ({ default: m.PollPage })));
 const Photos = lazy(() => import("./screens/studio/Photos").then((m) => ({ default: m.Photos })));
@@ -85,6 +86,7 @@ export function App() {
               <Route path="/studio/team" element={<Team />} />
               <Route path="/studio/activity" element={<Activity />} />
               <Route path="/studio/calendar" element={<Calendar />} />
+              <Route path="/studio/finance" element={<Finance />} />
               <Route path="/studio/clients" element={<Clients />} />
               <Route path="/studio/reviews" element={<Reviews />} />
               <Route path="/studio/photos" element={<Photos />} />

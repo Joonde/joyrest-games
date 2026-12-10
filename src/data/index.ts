@@ -17,6 +17,7 @@ export {
   telegramRepo,
   clock,
   eventsRepo,
+  financeRepo,
   gamesRepo,
   hardwareRepo,
   teamLobbyRepo,

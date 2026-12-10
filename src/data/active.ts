@@ -65,6 +65,7 @@ import { serverClock } from "./server/clock";
 import { serverParticipantsRepository } from "./server/participants";
 import { serverProposalsRepository } from "./server/proposals";
 import { serverStaffRepository } from "./server/staff";
+import { serverFinanceRepository } from "./server/finance";
 import { serverScreenStatusRepository } from "./server/screen";
 import { serverAudienceRepository } from "./server/audience";
 import { serverTeamRepository } from "./server/team";
@@ -119,6 +120,7 @@ export const proposalsRepo: ProposalsRepository | null = agency ? serverProposal
 
 /** Квалификация, стаж и баллы ведущих — только на своём сервере. */
 export const staffRepo: StaffRepository | null = agency ? serverStaffRepository : null;
+export const financeRepo = agency ? serverFinanceRepository : null;
 /** Папки «Моих игр» — только свой сервер. */
 export const gameFoldersRepo: typeof serverGameFolders | null = server ? serverGameFolders : null;
 /** Музыка — только свой сервер. */

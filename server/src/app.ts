@@ -23,6 +23,7 @@ import { registerLive, type LiveOptions } from "./live";
 import { registerProposals } from "./proposals";
 import { registerRooms, type RoomsOptions } from "./room";
 import { registerStaff } from "./staff";
+import { registerFinance } from "./finance";
 import { registerTeam } from "./team";
 import { registerTracks, type TrackLimits } from "./tracks";
 import { registerVideos, type VideoLimits } from "./videos";
@@ -187,6 +188,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     if (!lite) {
       registerProposals(app, { sql: options.sql, isSite });
       registerStaff(app, { sql: options.sql, isSite });
+      registerFinance(app, { sql: options.sql, isSite });
     }
     registerTracks(app, { sql: options.sql, isSite, mediaDir: options.mediaDir ?? null, limits: options.trackLimits });
     registerVideos(app, { sql: options.sql, isSite, mediaDir: options.mediaDir ?? null, limits: options.videoLimits });

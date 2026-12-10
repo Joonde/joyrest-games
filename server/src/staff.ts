@@ -111,7 +111,7 @@ function whole(value: unknown, max: number): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= max;
 }
 
-function readTariff(value: unknown): Tariff | null {
+export function readTariff(value: unknown): Tariff | null {
   if (!isRecord(value)) return null;
   const { kind, kopecks, basisPoints } = value;
   if (kind === "percent") return whole(basisPoints, 10_000) ? { kind, basisPoints } : null;

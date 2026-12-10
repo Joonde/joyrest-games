@@ -14,7 +14,7 @@ import { cleanProgram, sameProgram } from "../../src/core/eventProgram";
 import { talkPrice } from "../../src/core/orders";
 import * as permissions from "../../src/data/permissions";
 import type { AgencyEvent } from "../../src/data/types";
-import { addDays, availabilityOf, dayTitle, rangeLabel } from "../../src/core/calendar";
+import { addDays, availabilityOf, DAY_MINUTES, dayTitle, rangeLabel } from "../../src/core/calendar";
 import { icsCalendar, icsFileName } from "../../src/core/ics";
 import { actorOf, apiGuard, sessionUser, type SessionRow, type UserRow } from "./auth";
 import { rangeOf } from "./calendar";
@@ -201,8 +201,8 @@ export function registerEvents(app: FastifyInstance, options: EventsOptions): vo
           and s.updated_at > now() - interval '30 minutes')) as live
       from events e left join users u on u.id = e.host_id`;
 
-    async function one(id: string): Promise<AgencyEvent | null> {
-      const [row] = await sql<Row[]>`${select} where e.id = ${id}`;
+    async function one(id: string, db = sql, lock = false): Promise<AgencyEvent | null> {
+      const [row] = await db<Row[]>`${select} where e.id = ${id} ${lock ? db`for update of e` : db``}`;
       return row ? eventOf(row) : null;
     }
 
@@ -262,10 +262,11 @@ export function registerEvents(app: FastifyInstance, options: EventsOptions): vo
      * Ведущий занят в это время (решение владельца 12 ноября 2026): уже записан на другое мероприятие, закреплён или сам
      * отметил «занят» — записать его нельзя. «Свободен» и «не отметил» — можно. Возвращает, чем занят, или null.
      */
-    async function hostBusy(hostId: string, eventId: string, day: string, start: number, end: number): Promise<string | null> {
-      const rows = await sql<{ id: string; day: string; start_min: number; end_min: number; kind: string; note: string }[]>`
+    async function hostBusy(tx: Sql, hostId: string, eventId: string, day: string, start: number, end: number): Promise<string | null> {
+      const lastDay = end > DAY_MINUTES ? addDays(day, 1) : day;
+      const rows = await tx<{ id: string; day: string; start_min: number; end_min: number; kind: string; note: string }[]>`
         select id, to_char(day, 'YYYY-MM-DD') as day, start_min, end_min, kind, note from availability
-        where user_id = ${hostId} and day in (${day}, ${addDays(day, -1)}) and id <> ${bookingId(eventId)}`;
+        where user_id = ${hostId} and day between ${addDays(day, -1)} and ${lastDay} and id <> ${bookingId(eventId)}`;
       const info = availabilityOf(
         rows.map((r) => ({ id: r.id, uid: hostId, day: r.day, start: r.start_min, end: r.end_min, kind: r.kind === "free" ? "free" : r.kind === "booked" ? "booked" : "busy", note: r.note })),
         day,
@@ -274,6 +275,12 @@ export function registerEvents(app: FastifyInstance, options: EventsOptions): vo
       );
       if (info.status !== "busy") return null;
       return info.busy.map((b) => `${rangeLabel(b.start, b.end)}${b.note ? ` — ${b.note}` : ""}`).join("; ") || "занят";
+    }
+
+    async function lockActiveHost(tx: Sql, hostId: string): Promise<boolean> {
+      // Проверка пересечений и запись брони выполняются последовательно для одного ведущего.
+      const [host] = await tx<{ active: boolean }[]>`select active from users where id = ${hostId} for no key update`;
+      return host?.active === true;
     }
 
     /** Колокольчик и (по желанию) Telegram нескольким людям сразу — без повторов; себе не пишем. */
@@ -344,60 +351,40 @@ export function registerEvents(app: FastifyInstance, options: EventsOptions): vo
       if (!input) return fail(reply, 400, "invalid-argument");
       const span = eventSpan(input);
       if (!span) return fail(reply, 400, "invalid-argument");
-      const [host] = await sql<{ active: boolean }[]>`select active from users where id = ${input.hostId}`;
-      if (!host?.active) return fail(reply, 404, "not-found");
-      const [existing] = await sql<{ cancelled: boolean; host_id: string; day: string; start_min: number; end_min: number; title: string; guests: number | null; updated_at: Date; program: unknown; client_contact: string; price: number | null; prepaid: boolean; place: string; note: string; client_name: string; client_phone: string }[]>`
-        select (cancelled_at is not null) as cancelled, host_id, to_char(day, 'YYYY-MM-DD') as day, start_min, end_min, title, guests, updated_at, program, client_contact,
-          price, (prepaid_at is not null) as prepaid, place, note, client_name, client_phone
-        from events where id = ${input.id}`;
-      if (existing?.cancelled) return fail(reply, 409, "failed-precondition");
-      if (existing && owned(reply, await one(input.id), user)) return reply;
-      // Занятого ведущего не записать: новое мероприятие или сменили ведущего, дату или время (старую двойную запись,
-      // которую не трогают, правка не ломает).
-      if (!existing || existing.host_id !== input.hostId || existing.day !== input.day || existing.start_min !== input.start || existing.end_min !== input.end) {
-        const busy = await hostBusy(input.hostId, input.id, input.day, input.start, input.end);
-        if (busy) return reply.code(409).send({ error: "failed-precondition", reason: "host-busy", what: busy.slice(0, 300) });
-      }
       // Владелец и менеджер правят одно мероприятие: форма шлёт `expect` — версию, с которой её открыли.
       const expect = (request.body as Record<string, unknown> | null)?.expect;
-      if (existing && typeof expect === "number" && Math.floor(existing.updated_at.getTime()) !== expect) {
-        return reply.code(409).send({ error: "changed" });
-      }
-      // Предоплата (решение владельца 12 ноября 2026): новое мероприятие записывается ведущему только с галочкой
-      // «Предоплата внесена» и стоимостью по расчёту. Форма без этих полей (вкладка, открытая до обновления) — как раньше.
-      // Отметка ставится один раз и не снимается; стоимость у отмеченного мероприятия стереть нельзя.
-      const wasPrepaid = existing?.prepaid === true;
-      const markPrepaid = input.prepaid === true && !wasPrepaid;
-      const newPrice = input.price !== undefined ? input.price : (existing?.price ?? null);
-      if (!existing && input.prepaid === false) return reply.code(400).send({ error: "invalid-argument", reason: "prepay" });
-      if ((markPrepaid || wasPrepaid) && newPrice === null) return reply.code(400).send({ error: "invalid-argument", reason: "price" });
-      // Сумма «к оплате на месте» поменялась (стоимость или новая отметка предоплаты) — ведущему «Изменено».
-      const dueChanged = Boolean(existing) && ((existing?.price ?? null) !== newPrice || markPrepaid);
-      // Программа: форма её не прислала (старая страница) — остаётся прежняя.
-      const given = input.program !== undefined;
-      const oldProgram = existing ? cleanProgram(existing.program) : null;
-      const newProgram = given ? (input.program ?? null) : oldProgram;
-      const programChanged = Boolean(existing) && !sameProgram(oldProgram, newProgram);
-      // «Принял, готовлюсь» снимается, если поменяли программу, ведущего, дату или время: ведущему — новое сообщение.
-      // Ровно то, о чём ведущему приходит «Изменено» (и смена ведущего): тогда же — новая кнопка и новая отметка.
-      const reaccept =
-        Boolean(existing) &&
-        (programChanged ||
-          existing?.host_id !== input.hostId ||
-          existing?.day !== input.day ||
-          existing?.start_min !== input.start ||
-          existing?.end_min !== input.end ||
-          existing?.title !== input.title ||
-          existing?.guests !== input.guests ||
-          dueChanged);
-      const programJson = newProgram ? sql.json(newProgram as never) : null;
-      // Связь с клиентом: форма её не прислала (старая страница) — остаётся прежняя.
-      const contact = input.clientContact ?? existing?.client_contact ?? "";
-      // Двойное касание «Сохранить»: два одинаковых запроса почти одновременно. «Назначено» в Telegram — только тому,
-      // чей запрос действительно создал запись (`xmax = 0` — вставка, а не правка), иначе ведущему пришло бы два.
-      const prepaidAt = markPrepaid ? new Date(now()) : null;
-      const inserted = await sql.begin(async (tx) => {
+      const result = await sql.begin(async (tx) => {
         const t = tx as unknown as Sql;
+        if (!(await lockActiveHost(t, input.hostId))) return { kind: "inactive" } as const;
+        const [existing] = await t<{ cancelled: boolean; host_id: string; day: string; start_min: number; end_min: number; title: string; guests: number | null; updated_at: Date; program: unknown; client_contact: string; price: number | null; prepaid: boolean; place: string; note: string; client_name: string; client_phone: string }[]>`
+          select (cancelled_at is not null) as cancelled, host_id, to_char(day, 'YYYY-MM-DD') as day, start_min, end_min, title, guests, updated_at, program, client_contact,
+            price, (prepaid_at is not null) as prepaid, place, note, client_name, client_phone
+          from events where id = ${input.id} for update`;
+        if (existing?.cancelled) return { kind: "cancelled" } as const;
+        if (existing && owned(reply, await one(input.id, t), user)) return { kind: "owned" } as const;
+        // Старая двойная запись допускает правки описания без изменения ведущего и времени.
+        const slotChanged = !existing || existing.host_id !== input.hostId || existing.day !== input.day || existing.start_min !== input.start || existing.end_min !== input.end;
+        if (slotChanged) {
+          const busy = await hostBusy(t, input.hostId, input.id, input.day, input.start, input.end);
+          if (busy) return { kind: "busy", busy } as const;
+        }
+        if (existing && typeof expect === "number" && Math.floor(existing.updated_at.getTime()) !== expect) return { kind: "changed" } as const;
+        // Вкладка без полей предоплаты сохраняет прежнее поведение. Установленная отметка сохраняется, для неё нужна цена.
+        const wasPrepaid = existing?.prepaid === true;
+        const markPrepaid = input.prepaid === true && !wasPrepaid;
+        const newPrice = input.price !== undefined ? input.price : (existing?.price ?? null);
+        if (!existing && input.prepaid === false) return { kind: "missing", reason: "prepay" } as const;
+        if ((markPrepaid || wasPrepaid) && newPrice === null) return { kind: "missing", reason: "price" } as const;
+        const dueChanged = Boolean(existing) && ((existing?.price ?? null) !== newPrice || markPrepaid);
+        // Старая вкладка без полей программы и связи оставляет прежние значения.
+        const oldProgram = existing ? cleanProgram(existing.program) : null;
+        const newProgram = input.program === undefined ? oldProgram : input.program;
+        const programChanged = Boolean(existing) && !sameProgram(oldProgram, newProgram);
+        const reaccept = Boolean(existing && (programChanged || slotChanged || existing.title !== input.title || existing.guests !== input.guests || dueChanged));
+        const programJson = newProgram ? t.json(newProgram as never) : null;
+        const contact = input.clientContact ?? existing?.client_contact ?? "";
+        const prepaidAt = markPrepaid ? new Date(now()) : null;
+        // Повтор создающего запроса не отправляет второе уведомление.
         const [row] = await t<{ inserted: boolean }[]>`
           insert into events (id, host_id, day, start_min, end_min, starts_at, ends_at, client_name, client_phone, client_contact, title, place, guests, note, program, accept_rev, created_by,
             price, prepaid_at, prepaid_by)
@@ -417,8 +404,15 @@ export function registerEvents(app: FastifyInstance, options: EventsOptions): vo
             accept_rev = events.accept_rev + case when ${reaccept} then 1 else 0 end, updated_at = now()
           returning (xmax = 0) as inserted`;
         await book(t, input, user.id);
-        return row?.inserted === true;
+        return { kind: "saved", existing, inserted: row?.inserted === true, markPrepaid, programChanged, dueChanged } as const;
       });
+      if (result.kind === "inactive") return fail(reply, 404, "not-found");
+      if (result.kind === "owned") return reply;
+      if (result.kind === "cancelled") return fail(reply, 409, "failed-precondition");
+      if (result.kind === "busy") return reply.code(409).send({ error: "failed-precondition", reason: "host-busy", what: result.busy.slice(0, 300) });
+      if (result.kind === "changed") return fail(reply, 409, "changed");
+      if (result.kind === "missing") return reply.code(400).send({ error: "invalid-argument", reason: result.reason });
+      const { existing, inserted, markPrepaid, programChanged, dueChanged } = result;
       request.log.info({ events: existing ? "edit" : "create" }, "events");
       const saved = await one(input.id);
       if (!saved) return fail(reply, 500, "internal");
@@ -558,24 +552,36 @@ export function registerEvents(app: FastifyInstance, options: EventsOptions): vo
       // Закрыто кнопкой «Вернуть предоплату»: брони больше нет. Клиент передумал — новое мероприятие с новой предоплатой.
       if (event.cancelled && event.refundAt) return reply.code(409).send({ error: "failed-precondition", reason: "refunded" });
       if (owned(reply, event, user)) return reply;
-      if (event.cancelled) {
-        const busy = await hostBusy(event.hostId, id, event.day, event.start, event.end);
-        if (busy) return reply.code(409).send({ error: "failed-precondition", reason: "host-busy", what: busy.slice(0, 300) });
-      }
-      const [host] = await sql<{ active: boolean }[]>`select active from users where id = ${event.hostId}`;
-      if (!host?.active) return fail(reply, 409, "failed-precondition");
-      await sql.begin(async (tx) => {
+      const result = await sql.begin(async (tx) => {
+        const t = tx as unknown as Sql;
+        if (!(await lockActiveHost(t, event.hostId))) return { kind: "inactive" } as const;
+        const current = await one(id, t, true);
+        if (!current) return { kind: "missing" } as const;
+        if (current.hostId !== event.hostId) return { kind: "changed" } as const;
+        if (current.cancelled && current.refundAt) return { kind: "refunded" } as const;
+        if (owned(reply, current, user)) return { kind: "owned" } as const;
+        if (current.cancelled) {
+          const busy = await hostBusy(t, current.hostId, id, current.day, current.start, current.end);
+          if (busy) return { kind: "busy", busy } as const;
+        }
         // Вернули — ведущему снова «Назначено» с новой кнопкой: прежняя отметка не считается.
         // Повтор «Вернуть» (двойное касание, повтор запроса) отметку не трогает: сообщения ведущему тогда нет.
         await tx`update events set accepted_at = case when cancelled_at is not null then null else accepted_at end,
           accept_rev = accept_rev + case when cancelled_at is not null then 1 else 0 end, cancelled_at = null, updated_at = now() where id = ${id}`;
-        await book(tx as unknown as Sql, { ...event, id, guests: event.guests }, user.id);
+        await book(t, { ...current, id, guests: current.guests }, user.id);
+        return { kind: "restored", wasCancelled: current.cancelled } as const;
       });
+      if (result.kind === "inactive") return fail(reply, 409, "failed-precondition");
+      if (result.kind === "missing") return fail(reply, 404, "not-found");
+      if (result.kind === "changed") return fail(reply, 409, "changed");
+      if (result.kind === "refunded") return reply.code(409).send({ error: "failed-precondition", reason: "refunded" });
+      if (result.kind === "owned") return reply;
+      if (result.kind === "busy") return reply.code(409).send({ error: "failed-precondition", reason: "host-busy", what: result.busy.slice(0, 300) });
       request.log.info({ events: "restore" }, "events");
-      if (event.cancelled) await logEvent(sql, id, user.name, "Вернул(а) мероприятие");
+      if (result.wasCancelled) await logEvent(sql, id, user.name, "Вернул(а) мероприятие");
       const restored = await one(id);
       if (!restored) return fail(reply, 500, "internal");
-      if (event.cancelled) {
+      if (result.wasCancelled) {
         notice(request, "created", restored.hostId, restored);
         await bell(request, "created", restored.hostId, restored, { id: user.id, name: user.name });
       }

@@ -125,6 +125,71 @@ describe.skipIf(!url)("календарь на PostgreSQL", () => {
     expect((await del("/api/calendar/a2", anna)).statusCode).toBe(200);
   });
 
+  it("при параллельной записи и восстановлении допускает только одну бронь на слот", async () => {
+    const date = addDays(next, 2);
+    const slot = { hostId: borisId, day: date, start: 1080, end: 1200, title: "Тест записи", clientName: "Тестовый клиент" };
+    const ids = ["parallel-left", "parallel-right"] as const;
+    try {
+      const simultaneous = await Promise.all(ids.map((id) => post("/api/events", owner, { ...slot, id })));
+      expect(simultaneous.map((response) => response.statusCode).sort()).toEqual([200, 409]);
+      expect(simultaneous.find((response) => response.statusCode === 409)?.json()).toMatchObject({ reason: "host-busy" });
+      const previous = simultaneous.find((response) => response.statusCode === 200)!.json().id as string;
+      const replacement = ids.find((id) => id !== previous)!;
+      expect((await post(`/api/events/${previous}/cancel`, owner)).statusCode).toBe(200);
+      const retried = await Promise.all([
+        post(`/api/events/${previous}/restore`, owner),
+        post("/api/events", owner, { ...slot, id: replacement }),
+      ]);
+      expect(retried.map((response) => response.statusCode).sort()).toEqual([200, 409]);
+      expect(retried.find((response) => response.statusCode === 409)?.json()).toMatchObject({ reason: "host-busy" });
+      const reservations = (await get(`/api/calendar?from=${date}&to=${date}`, boris)).json().entries as AvailabilityEntry[];
+      expect(reservations.filter((entry) => entry.day === date && entry.kind === "booked")).toHaveLength(1);
+    } finally {
+      for (const id of ids) {
+        await post(`/api/events/${id}/cancel`, owner);
+        await del(`/api/events/${id}`, owner);
+      }
+    }
+  });
+
+  it("проверяет пересечение с записью следующего дня у ночного назначения", async () => {
+    const date = addDays(next, 4);
+    const dayAfter = addDays(date, 1);
+    const early = { id: "after-midnight", hostId: borisId, day: dayAfter, start: 30, end: 90, title: "Раннее мероприятие", clientName: "Тестовый клиент" };
+    const night = { ...early, id: "cross-midnight", day: date, start: 1410, end: 1500 };
+    try {
+      expect((await post("/api/events", owner, early)).statusCode).toBe(200);
+      const overlap = await post("/api/events", owner, night);
+      expect(overlap.statusCode).toBe(409);
+      expect(overlap.json()).toMatchObject({ reason: "host-busy" });
+      expect((await post("/api/events", owner, { ...night, end: 1470 })).statusCode).toBe(200);
+    } finally {
+      for (const id of [early.id, night.id]) {
+        await post(`/api/events/${id}/cancel`, owner);
+        await del(`/api/events/${id}`, owner);
+      }
+    }
+  });
+
+  it("при правке из двух вкладок сохраняет одну версию карточки", async () => {
+    const event = { id: "concurrent-edit", hostId: borisId, day: addDays(next, 5), start: 1080, end: 1200, title: "Тест правок", clientName: "Тестовый клиент" };
+    try {
+      expect((await post("/api/events", owner, event)).statusCode).toBe(200);
+      const version = new Date("2025-01-01T00:00:00Z");
+      await sql`update events set updated_at = ${version} where id = ${event.id}`;
+      const edits = await Promise.all(["Первая версия", "Вторая версия"].map((title) =>
+        post("/api/events", owner, { ...event, title, expect: version.getTime() }),
+      ));
+      expect(edits.map((response) => response.statusCode).sort()).toEqual([200, 409]);
+      expect(edits.find((response) => response.statusCode === 409)?.json().error).toBe("changed");
+      const stored = (await get("/api/events?scope=upcoming", owner)).json().events.find((item: { id: string }) => item.id === event.id);
+      expect(stored?.title).toBe(edits.find((response) => response.statusCode === 200)?.json().title);
+    } finally {
+      await post(`/api/events/${event.id}/cancel`, owner);
+      await del(`/api/events/${event.id}`, owner);
+    }
+  });
+
   it("сводка команды учитывает принятые назначения и сохраняет историю при исключении", async () => {
     const path = "/api/calendar/team/status";
     const email = "status@example.com";

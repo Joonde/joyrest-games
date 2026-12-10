@@ -25,7 +25,9 @@ describe("внутренний финансовый калькулятор", () 
   it("учитывает комиссию от выручки в цене безубыточности и целевой марже", () => {
     const data = { ...newFinanceInput(), sale: [service("пакет", 4_000_000)], expenses: [expense("расходы", 2_000_000)],
       people: [person("менеджер", { kind: "percent", basisPoints: 500 })], targetMargin: 2_500 };
-    expect(calculateFinance(data)).toMatchObject({ people: { менеджер: 200_000 }, breakeven: 2_105_264, suggested: 2_857_143, targetImpossible: false });
+    expect(calculateFinance(data)).toMatchObject({ people: { менеджер: 200_000 }, breakeven: 2_105_263, suggested: 2_857_143, targetImpossible: false });
+    expect(calculateFinance({ ...data, agreedTotal: 2_105_263 }).profit).toBe(0);
+    expect(calculateFinance({ ...data, agreedTotal: 2_105_262 }).profit).toBe(-1);
     expect(calculateFinance({ ...data, targetMargin: 9_500 })).toMatchObject({ suggested: null, targetImpossible: true });
   });
 
@@ -48,7 +50,7 @@ describe("внутренний финансовый калькулятор", () 
       expenses: [{ ...expense("банк", null), kind: "percent" as const, basisPoints: 10_000 }],
       people: [person("ноль", { kind: "event", kopecks: 0 }), person("пустой", null)] };
     expect(calculateFinance(data)).toMatchObject({ revenue: 1, people: { ноль: 0, пустой: null }, expenses: { банк: 1 }, cost: null, profit: null });
-    expect(calculateFinance({ ...data, people: [] })).toMatchObject({ cost: 1, profit: 0, breakeven: null });
+    expect(calculateFinance({ ...data, people: [] })).toMatchObject({ cost: 1, profit: 0, breakeven: 0 });
   });
 
   it("ожидает подтверждения повторной услуги в пакете и показывает неполную базу", () => {
@@ -91,7 +93,38 @@ describe("внутренний финансовый калькулятор", () 
     expect(profitState(calculateFinance({ ...data, agreedTotal: 3_000_000 }), null)).toBe("warning");
     expect(profitState(calculateFinance({ ...data, agreedTotal: 2_000_000 }), null)).toBe("loss");
     const commission = { ...data, people: [person("комиссия", { kind: "percent", basisPoints: 500 })] };
-    expect(calculateFinance(commission)).toMatchObject({ suggestedProfit: 4_210_527, suggested: 5_454_546, recommended: 5_454_546 });
+    expect(calculateFinance(commission)).toMatchObject({ suggestedProfit: 4_210_526, suggested: 5_454_545, recommended: 5_454_545 });
     expect(calculateFinance({ ...commission, targetMargin: 9500 })).toMatchObject({ targetImpossible: true, recommended: null });
+  });
+
+  it("находит точный минимум при нескольких округлённых комиссиях и одновременных целях", () => {
+    const data = { ...newFinanceInput(), expenses: [expense("расходы", 1)],
+      people: Array.from({ length: 4 }, (_, index) => person(`комиссия-${index}`, { kind: "percent", basisPoints: 1250 })),
+      targetProfit: 3, targetMargin: 4000 };
+    expect(calculateFinance(data)).toMatchObject({ breakeven: 1, suggestedProfit: 8, suggested: 2, recommended: 9 });
+    expect(calculateFinance({ ...data, agreedTotal: 8 })).toMatchObject({ profit: 3, margin: 3750 });
+    expect(calculateFinance({ ...data, agreedTotal: 9 })).toMatchObject({ profit: 4, margin: 4444 });
+    const nearlyAllRevenue = { ...newFinanceInput(), expenses: [expense("расходы", 100_000)],
+      people: [person("комиссия", { kind: "percent", basisPoints: 9999 })] };
+    expect(calculateFinance(nearlyAllRevenue).breakeven).toBe(999_995_001);
+    expect(calculateFinance({ ...newFinanceInput(), targetMargin: 4000 })).toMatchObject({ suggested: 1, recommended: 1 });
+    expect(calculateFinance({ ...newFinanceInput(), targetMargin: 10_000 })).toMatchObject({ suggested: 1, recommended: 1, targetImpossible: false });
+    const allRevenue = { ...newFinanceInput(), people: [person("комиссия", { kind: "percent", basisPoints: 10_000 })] };
+    expect(calculateFinance({ ...allRevenue, targetMargin: 0, targetProfit: 0 })).toMatchObject({
+      breakeven: 0, suggested: 1, suggestedProfit: 0, recommended: 1, targetImpossible: false, profitTargetImpossible: false,
+    });
+    expect(calculateFinance({ ...allRevenue, targetMargin: 1, targetProfit: 1 })).toMatchObject({
+      breakeven: 0, suggested: null, suggestedProfit: null, recommended: null, targetImpossible: true, profitTargetImpossible: true,
+    });
+  });
+
+  it("отличает незаполненное количество от явно указанного нуля", () => {
+    const data = { ...newFinanceInput(), title: "Расчёт", agreedTotal: 1000, sale: [{ ...service("услуга", 100), quantity: null }],
+      expenses: [{ ...expense("расход", 100), category: "Такси", quantity: null }] };
+    const incomplete = calculateFinance(data);
+    expect(incomplete).toMatchObject({ revenue: 1000, sale: { услуга: null }, expenses: { расход: null }, profit: null });
+    expect(financeComplete(data, incomplete)).toBe(false);
+    const withZero = { ...data, sale: data.sale.map((row) => ({ ...row, quantity: 0 })), expenses: data.expenses.map((row) => ({ ...row, quantity: 0 })) };
+    expect(financeComplete(withZero, calculateFinance(withZero))).toBe(true);
   });
 });

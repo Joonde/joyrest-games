@@ -14,7 +14,9 @@ const selection: PriceSelection = { kind: "program", id: "quiz", day: null, tier
 it("котировка использует форматы, витринные пакеты, сезонный выезд и индивидуальные условия сайта", () => {
   expect(financeCatalog.formats.map((item) => item.id)).toContain("turnkey");
   for (const { id } of financeCatalog.formats) expect(financeQuote({ ...selection, id })).not.toBeNull();
-  for (const { id, price } of financeCatalog.bundles) expect(financeQuote({ ...selection, kind: "bundle", id })?.standard).toBe(price);
+  for (const { id, price, maxGuests } of financeCatalog.bundles) {
+    expect(financeQuote({ ...selection, kind: "bundle", id, guests: maxGuests })?.standard).toBe(price);
+  }
   for (const { id } of financeCatalog.addons) expect(financeQuote({ ...selection, kind: "addon", id })).not.toBeNull();
   for (const { id, hours } of financeCatalog.extensions.filter((item) => item.hours > 0)) {
     expect(financeQuote({ ...selection, kind: "extension", id })?.minutes).toBe(hours * 60);
@@ -24,6 +26,15 @@ it("котировка использует форматы, витринные �
   expect(financeQuote({ ...selection, kind: "addon", id: "far", day: "2026-12-29" })?.standard).toBe(700_000);
   expect(financeQuote({ ...selection, tier: 5 })?.standard).toBeNull();
   expect(financeQuote({ ...selection, id: "missing" })).toBeNull();
+});
+
+it("применяет условия детского пакета только при подтверждённом числе участников", () => {
+  const kids = { ...selection, kind: "bundle" as const, id: "kids", tier: 0 };
+  expect(financeQuote({ ...kids, guests: 10 })).toMatchObject({ standard: 1_090_000, minutes: 90 });
+  for (const guests of [undefined, 0, 11, 25]) {
+    expect(financeQuote({ ...kids, guests })).toMatchObject({ standard: null, minutes: null });
+  }
+  expect(financeQuote({ ...kids, guests: 10, weekend: true })).toMatchObject({ standard: null, minutes: null });
 });
 
 const url = process.env.TEST_DATABASE_URL;
@@ -134,8 +145,26 @@ describe.skipIf(!url)("финансы на PostgreSQL", () => {
     const loss = { ...empty, title: "Убыточный сценарий", agreedTotal: 0, targetProfit: 100_000, expenses: [
       { id: "fixed", title: "Расход", category: "Такси", note: "", kind: "amount", quantity: 100, unit: 250_000, basisPoints: null },
     ] };
-    const ready = await call("PUT", route, owner, { revision: 1, status: "ready", data: loss });
+    const missingQuantity = { ...loss, expenses: [{ ...loss.expenses[0], quantity: null }] };
+    expect((await call("PUT", route, owner, { revision: 1, status: "ready", data: missingQuantity })).statusCode).toBe(422);
+    const savedWithoutQuantity = await call("PUT", route, owner, { revision: 1, status: "draft", data: missingQuantity });
+    expect(savedWithoutQuantity.json()).toMatchObject({ status: "draft", data: { expenses: [{ quantity: null }] } });
+    const ready = await call("PUT", route, owner, { revision: 2, status: "ready", data: loss });
     expect(ready.statusCode).toBe(200);
     expect(ready.json()).toMatchObject({ status: "ready", createdAt: stored.json().createdAt, totals: { profit: -250_000, suggestedProfit: 350_000, margin: null } });
+  });
+
+  it("оставляет исторический итог безубыточности до осознанного пересохранения", async () => {
+    const id = "exact-price-history";
+    const route = `${prefix}/drafts/${id}`;
+    const data = { ...newFinanceInput(), title: "Снимок прошлой версии", agreedTotal: 4_000_000, expenses: [
+      { id: "fixed", title: "Затраты", category: "Такси", note: "", kind: "amount", quantity: 100, unit: 2_000_000, basisPoints: null },
+      { id: "rate", title: "Комиссия", category: "Банк", note: "", kind: "percent", quantity: 100, unit: null, basisPoints: 500 },
+    ] };
+    const saved = await call("PUT", route, owner, { revision: 0, status: "ready", data });
+    expect(saved.json()).toMatchObject({ totals: { breakeven: 2_105_263 } });
+    await sql`update agency_finance_drafts set totals = jsonb_set(totals, '{breakeven}', '2105264') where id = ${id}`;
+    expect((await call("GET", route, owner)).json()).toMatchObject({ revision: 1, totals: { breakeven: 2_105_264 } });
+    expect((await call("PUT", route, owner, { revision: 1, status: "ready", data })).json()).toMatchObject({ revision: 2, totals: { breakeven: 2_105_263 } });
   });
 });

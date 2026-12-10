@@ -4,7 +4,7 @@ import type { EventProgram } from "../../src/core/eventProgram";
 
 interface SiteProgram { pkg: string; tier?: number; weekend?: boolean; date?: string | null; extras: string[]; addons: string[]; ext?: number }
 interface SiteBundle {
-  id: string; name: string; price: number; time: string; guests?: string; compare?: boolean;
+  id: string; name: string; price: number; time: string; minutes?: number; guests?: string; maxGuests?: number; compare?: boolean;
   calc: SiteProgram;
 }
 interface SitePricing {
@@ -32,7 +32,7 @@ const prices = (globalThis as typeof globalThis & { JoyPricing: SitePricing }).J
 const formats = [...prices.PACKAGES, prices.TURNKEY].map(({ id, name }) => ({ id, name }));
 
 export const financeCatalog: FinanceCatalog = {
-  formats, bundles: prices.BUNDLES.map(({ id, name, price }) => ({ id, name, price: price * 100 })),
+  formats, bundles: prices.BUNDLES.map(({ id, name, price, maxGuests }) => ({ id, name, price: price * 100, maxGuests })),
   addons: prices.ADDONS.map(({ id, label }) => ({ id, name: label })),
   levels: prices.LEVELS.map(({ id, name }) => ({ id, name })), tiers: prices.TIERS,
   extensions: prices.EXTENSIONS.map(({ label, hours }, index) => ({ id: String(index), name: label, hours })),
@@ -75,7 +75,9 @@ export function financeQuote(selection: PriceSelection): PriceQuote | null {
   if (extras.includes(format.id) || extras.some((extra) => !prices.PACKAGES.some((p) => p.id === extra)) ||
       addons.some((addon) => !prices.ADDONS.some((a) => a.id === addon)) || !prices.EXTENSIONS[extension]) return null;
   const result = prices.calcPrice({ pkg: format.id, tier, weekend, extras, addons, ext: extension, date: day });
-  const useBundlePrice = bundle && tier <= prices.BUNDLE_TIER && level === "standard" && !result.weekend && !result.season;
+  const bundleGuestsMatch = bundle?.maxGuests === undefined ? tier <= prices.BUNDLE_TIER
+    : selection.guests != null && selection.guests > 0 && selection.guests <= bundle.maxGuests;
+  const useBundlePrice = bundle && bundleGuestsMatch && level === "standard" && !result.weekend && !result.season;
   const quoted = useBundlePrice ? bundle.price : result.totals.find((value) => value.id === level)?.price;
   const components = [`format:${format.id}`, ...extras.map((extra) => `format:${extra}`), ...addons.map((addon) => `addon:${addon}`)];
   if (extension) components.push("extension");
@@ -86,6 +88,7 @@ export function financeQuote(selection: PriceSelection): PriceQuote | null {
   return {
     title: bundle?.name ?? format.name,
     standard: quoted === undefined || (bundle?.compare === false && !useBundlePrice) ? null : quoted * 100,
-    includes: components, detail, minutes: result.hours.max * 60,
+    includes: components, detail,
+    minutes: useBundlePrice ? bundle.minutes ?? result.hours.max * 60 : bundle?.compare === false ? null : result.hours.max * 60,
   };
 }

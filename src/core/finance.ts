@@ -19,6 +19,7 @@ export interface PriceSelection {
   id: string;
   day: string | null;
   tier: number;
+  guests?: number | null;
   level: string;
   weekend: boolean;
   extras: string[];
@@ -38,7 +39,7 @@ export interface FinanceSale extends PriceQuote {
   id: string;
   source: PriceSelection | null;
   agreed: Money;
-  quantity: number;
+  quantity: number | null;
   hourly: boolean;
   allowRepeat: boolean;
 }
@@ -67,7 +68,7 @@ export interface FinanceExpense {
   category: string;
   note: string;
   kind: "amount" | "percent";
-  quantity: number;
+  quantity: number | null;
   unit: Money;
   basisPoints: number | null;
 }
@@ -136,7 +137,7 @@ export interface FinanceEventSeed extends FinanceEventSummary {
 
 export interface FinanceCatalog {
   formats: { id: string; name: string }[];
-  bundles: { id: string; name: string; price: number }[];
+  bundles: { id: string; name: string; price: number; maxGuests?: number }[];
   addons: { id: string; name: string }[];
   levels: { id: string; name: string }[];
   tiers: number[];
@@ -198,7 +199,7 @@ function sum(values: readonly Money[]): Money {
 }
 
 function saleTotal(row: FinanceSale, unit: Money): Money {
-  if (unit === null || (row.hourly && row.minutes === null)) return null;
+  if (unit === null || row.quantity === null || (row.hourly && row.minutes === null)) return null;
   const minutes = row.hourly ? row.minutes ?? 0 : 60;
   return amount(round(BigInt(unit) * BigInt(row.quantity) * BigInt(minutes), 6_000n));
 }
@@ -227,7 +228,7 @@ function personPart(person: FinancePerson, sale: ReadonlyMap<string, Money>): Co
 
 function expensePart(row: FinanceExpense): CostPart {
   if (row.kind === "percent") return { fixed: row.basisPoints === null ? null : 0, variable: row.basisPoints ?? 0 };
-  return { fixed: row.unit === null ? null : amount(round(BigInt(row.unit) * BigInt(row.quantity), 100n)), variable: 0 };
+  return { fixed: row.unit === null || row.quantity === null ? null : amount(round(BigInt(row.unit) * BigInt(row.quantity), 100n)), variable: 0 };
 }
 
 function rawPaid(part: CostPart, revenue: Money): Money {
@@ -241,26 +242,77 @@ function paid(part: CostPart, revenue: Money): Money {
   return value !== null && value >= 0 ? value : null;
 }
 
-function minimumPrice(parts: readonly CostPart[], fixed: Money, variable: number, targetMargin: number, targetProfit = 0, bufferedOnly = false): Money {
-  const remainder = PERCENT - BigInt(variable) - BigInt(targetMargin);
-  if (fixed === null || remainder <= 0n) return null;
-  const required = BigInt(fixed) + BigInt(targetProfit);
-  let minimum = required > 0n ? ceil(required * PERCENT, remainder) : 0n;
+function priceBasis(parts: readonly CostPart[]) {
+  const fixed = sum(parts.map((part) => part.fixed));
+  if (fixed === null) return null;
+  let minimumPayablePrice = 0n;
+  let commissions = 0;
+  let variable = 0;
+  const rates = new Map<number, number>();
   for (const part of parts) {
-    if (part.fixed === null || part.fixed >= 0) continue;
-    if (part.variable === 0) return null;
-    // Учитываем первую цену, при которой удержание по строке укладывается в округлённую выплату.
-    const threshold = ceil(-BigInt(part.fixed) * PERCENT - PERCENT / 2n, BigInt(part.variable));
-    if (threshold > minimum) minimum = threshold;
+    if (part.variable > 0) {
+      commissions++;
+      variable += part.variable;
+      rates.set(part.variable, (rates.get(part.variable) ?? 0) + 1);
+    }
+    if (part.fixed !== null && part.fixed < 0) {
+      if (part.variable === 0) return null;
+      const threshold = ceil(-BigInt(part.fixed) * PERCENT - PERCENT / 2n, BigInt(part.variable));
+      if (threshold > minimumPayablePrice) minimumPayablePrice = threshold;
+    }
   }
-  if (minimum > TOTAL_LIMIT) return null;
-  const cost = sum(parts.map((part) => paid(part, Number(minimum))));
-  if (!bufferedOnly && cost !== null && (minimum - BigInt(cost) - BigInt(targetProfit)) * PERCENT >= minimum * BigInt(targetMargin)) return Number(minimum);
-  // Несколько округлённых комиссий иногда дают расход выше непрерывной формулы. Верхняя поправка — полкопейки на строку.
-  const commissions = BigInt(parts.filter((p) => p.variable !== 0).length);
-  const buffered = 2n * required + commissions;
-  const rounded = buffered > 0n ? ceil(buffered * PERCENT, 2n * remainder) : 0n;
-  return amount(rounded > minimum ? rounded : minimum);
+  return { fixed: BigInt(fixed), variable: BigInt(variable), rates, commissions: BigInt(commissions), minimumPayablePrice };
+}
+
+function minimumPrice(basis: ReturnType<typeof priceBasis>, targetProfit: number, targetMargin: number | null): Money {
+  if (!basis) return null;
+  const targets = [{ profit: BigInt(targetProfit), margin: 0n }];
+  if (targetMargin) targets.push({ profit: 0n, margin: BigInt(targetMargin) });
+  const goals = targets.map((goal) => ({ ...goal, remainder: PERCENT - basis.variable - goal.margin }));
+  let first = basis.minimumPayablePrice;
+  if (targetMargin !== null && first === 0n) first = 1n;
+  for (const goal of goals) {
+    // Каждая комиссия может округлиться вниз максимум на полкопейки.
+    const optimistic = 2n * (basis.fixed + goal.profit) - basis.commissions;
+    if (optimistic > 0n) {
+      if (goal.remainder <= 0n) return null;
+      const lower = ceil(optimistic * PERCENT, 2n * goal.remainder);
+      if (lower > first) first = lower;
+    }
+  }
+  let best = TOTAL_LIMIT + 1n;
+  // Через 10 000 копеек каждая округлённая комиссия увеличивается ровно на свою ставку.
+  // Для каждого остатка находим первый подходящий период, даже если на соседней копейке прибыль падает.
+  prices: for (let price = first; price < best && price < first + PERCENT; price++) {
+    const residue = Number(price % PERCENT);
+    let variableAtResidue = 0;
+    for (const [rate, count] of basis.rates) {
+      // Остаток и ставка не больше 10 000. Здесь все целые значения точно представимы.
+      variableAtResidue += Math.floor((residue * rate + 5_000) / 10_000) * count;
+    }
+    const profitAtPrice = price - basis.fixed - (price / PERCENT) * basis.variable - BigInt(variableAtResidue);
+    let periods = 0n;
+    let lastPeriod: bigint | null = null;
+    for (const goal of goals) {
+      const deficit = goal.profit * PERCENT + price * goal.margin - profitAtPrice * PERCENT;
+      const gain = goal.remainder * PERCENT;
+      if (gain <= 0n) {
+        if (deficit > 0n) continue prices;
+        if (gain < 0n) {
+          const last = deficit / gain;
+          if (lastPeriod === null || last < lastPeriod) lastPeriod = last;
+        }
+        continue;
+      }
+      if (deficit <= 0n) continue;
+      const jump = ceil(deficit, gain);
+      if (jump > periods) periods = jump;
+    }
+    if (lastPeriod !== null && periods > lastPeriod) continue;
+    const candidate = price + periods * PERCENT;
+    if (candidate < best) best = candidate;
+  }
+  return amount(best);
 }
 
 function ratio(numerator: Money, denominator: Money): number | null {
@@ -289,24 +341,12 @@ export function calculateFinance(data: FinanceInput): FinanceTotals {
   const expensesTotal = sum(Object.values(expenses));
   const cost = sum([staffTotal, expensesTotal]);
   const profit = revenue === null || cost === null ? null : revenue - cost;
-  const fixed = sum(parts.map((part) => part.fixed));
-  const variable = parts.reduce((total, part) => total + part.variable, 0);
-  const targetImpossible = data.targetMargin !== null && variable + data.targetMargin >= Number(PERCENT);
+  const basis = priceBasis(parts);
   const targetProfit = data.targetProfit ?? null;
-  const suggested = data.targetMargin === null ? null : minimumPrice(parts, fixed, variable, data.targetMargin);
-  const suggestedProfit = targetProfit === null ? null : minimumPrice(parts, fixed, variable, 0, targetProfit);
-  let recommended = (targetProfit !== null && suggestedProfit === null) || (data.targetMargin !== null && suggested === null) ||
-    (suggestedProfit === null && suggested === null) ? null : Math.max(suggested ?? 0, suggestedProfit ?? 0);
-  if (recommended !== null && targetProfit !== null && data.targetMargin !== null) {
-    const estimated = sum(parts.map((part) => paid(part, recommended)));
-    const profitAtRecommendation = estimated === null ? null : recommended - estimated;
-    if (profitAtRecommendation === null || profitAtRecommendation < targetProfit ||
-      BigInt(profitAtRecommendation) * PERCENT < BigInt(recommended) * BigInt(data.targetMargin)) {
-      const byMargin = minimumPrice(parts, fixed, variable, data.targetMargin, 0, true);
-      const byProfit = minimumPrice(parts, fixed, variable, 0, targetProfit, true);
-      recommended = byMargin === null || byProfit === null ? null : Math.max(byMargin, byProfit);
-    }
-  }
+  const suggested = data.targetMargin === null ? null : minimumPrice(basis, 0, data.targetMargin);
+  const suggestedProfit = targetProfit === null ? null : minimumPrice(basis, targetProfit, null);
+  const recommended = targetProfit !== null && data.targetMargin !== null
+    ? minimumPrice(basis, targetProfit, data.targetMargin) : suggested ?? suggestedProfit;
   const negativePayments = staff.filter(({ part }) => {
     const value = rawPaid(part, revenue);
     return value !== null && value < 0;
@@ -315,7 +355,8 @@ export function calculateFinance(data: FinanceInput): FinanceTotals {
     standard, subtotal, discount: adjustment === null ? null : Math.max(0, -adjustment), adjustment, automaticRevenue,
     revenue, sale: Object.fromEntries(sale), people, expenses, roles, staffTotal, expensesTotal, cost, profit,
     margin: ratio(profit, revenue), markup: ratio(profit, cost),
-    breakeven: minimumPrice(parts, fixed, variable, 0), suggested, suggestedProfit, recommended, targetImpossible,
-    profitTargetImpossible: targetProfit !== null && variable >= Number(PERCENT), negativePayments,
+    breakeven: minimumPrice(basis, 0, null), suggested, suggestedProfit, recommended,
+    targetImpossible: basis !== null && data.targetMargin !== null && suggested === null,
+    profitTargetImpossible: basis !== null && targetProfit !== null && suggestedProfit === null, negativePayments,
   };
 }

@@ -7,7 +7,7 @@ import { ListSkeleton, StudioSkeleton } from "../../components/Skeleton";
 import { LoadFailedInline } from "../../components/Status";
 import { TopBar } from "../../components/TopBar";
 import { FINANCE_ROW_LIMIT, calculateFinance, financeComplete, newFinanceInput, profitState, repeatedSaleIds,
-  type FinanceDraft, type FinanceInput, type FinanceStatus, type FinanceTotals, type ProfitState } from "../../core/finance";
+  type FinanceDraft, type FinanceInput, type FinanceStaff, type FinanceStatus, type FinanceTotals, type ProfitState } from "../../core/finance";
 import { programLines } from "../../core/eventProgram";
 import { errorCodeOf, financeRepo, permissions, useLoad, type FinanceRepository, type UserProfile } from "../../data";
 import { blankExpense, blankPerson, blankSale, DecimalField, ExpenseFields, fromStaff, MinutesField, moneyText,
@@ -195,10 +195,36 @@ function FinanceWorkspace({ repo, opened, onOpen, onSaved }: { repo: FinanceRepo
     finally { setBusy(false); }
   }
 
+  async function withActiveStaff(uid: string, update: (current: FinanceInput, person: FinanceStaff) => FinanceInput) {
+    if (busy) return;
+    setBusy(true);
+    setFailure("");
+    try {
+      const fresh = await repo.context();
+      setContext(fresh);
+      const person = fresh.people.find((item) => item.uid === uid);
+      if (person) change((current) => update(current, person));
+      else setFailure("Сотрудник больше не входит в активную команду. Выберите другого участника.");
+    } catch (error) { fail(error); }
+    finally { setBusy(false); }
+  }
+
   function searchDrafts(event: FormEvent) {
     event.preventDefault();
     setFilter(search.trim());
     setPage(0);
+  }
+
+  function removeSaleLine(id: string) {
+    const removeLine = () => change((current) => ({ ...current,
+      sale: current.sale.filter((line) => line.id !== id),
+      people: current.people.map((row) => row.base.kind === "lines" && row.base.ids.includes(id)
+        ? { ...row, base: { kind: "lines", ids: row.base.ids.filter((lineId) => lineId !== id) } } : row),
+    }));
+    if (data.people.some((row) => row.base.kind === "lines" && row.base.ids.includes(id))) {
+      confirm({ title: "Убрать услугу из базы комиссии?", text: "Комиссия пересчитается по оставшимся услугам. Если услуг больше нет, заполните базу комиссии заново.",
+        confirmLabel: "Убрать услугу", run: removeLine });
+    } else removeLine();
   }
 
   if (closed) return <p className="error" role="alert">Доступ к финансовому калькулятору закрыт.</p>;
@@ -273,13 +299,15 @@ function FinanceWorkspace({ repo, opened, onOpen, onSaved }: { repo: FinanceRepo
             disabled={data.sale.length >= FINANCE_ROW_LIMIT} onAdd={(row) => change((current) => ({ ...current, sale: [...current.sale, row].slice(0, FINANCE_ROW_LIMIT) }))} /></Fold>
           {data.sale.map((row) => <SaleFields key={row.id} row={row} repeated={repeated.has(row.id)} total={totals.sale[row.id] ?? null}
             onChange={(patch) => change((current) => ({ ...current, sale: changeRow(current.sale, row.id, patch) }))}
-            onRemove={() => change((current) => ({ ...current, sale: current.sale.filter((line) => line.id !== row.id) }))} />)}
+            onRemove={() => removeSaleLine(row.id)} />)}
           <div><button type="button" className="btn btn--secondary" disabled={data.sale.length >= FINANCE_ROW_LIMIT} onClick={() => change((current) => ({ ...current, sale: [...current.sale, blankSale()] }))}>Добавить услугу вручную</button></div>
         </section>
         <section className="card stack" aria-labelledby="finance-team">
           <div className="finance-section-head"><h2 id="finance-team">Состав команды</h2><span className="muted small">{data.people.length} в расчёте</span></div>
           <PeoplePicker people={context.people} count={data.people.length}
-            onAdd={(person) => change((current) => ({ ...current, people: [...current.people, fromStaff(person, current.minutes)] }))}
+            onAdd={(person) => void withActiveStaff(person.uid, (current, active) => ({
+              ...current, people: [...current.people, fromStaff(active, current.minutes)],
+            }))}
             onExternal={() => change((current) => ({ ...current, people: [...current.people, blankPerson(current.minutes)] }))} />
         </section>
         <section className="card stack" aria-labelledby="finance-staff">
@@ -288,9 +316,12 @@ function FinanceWorkspace({ repo, opened, onOpen, onSaved }: { repo: FinanceRepo
           {data.people.map((row) => <PersonFields key={row.id} row={row} lines={data.sale} total={totals.people[row.id] ?? null}
             people={context.people} invalidPayment={totals.negativePayments.includes(row.id)}
             onChange={(patch) => change((current) => ({ ...current, people: changeRow(current.people, row.id, patch) }))}
-            onReplace={(person) => change((current) => ({ ...current, people: changeRow(current.people, row.id, {
-              ...fromStaff(person, row.minutes), id: row.id, hours: row.hours, extraPay: undefined,
+            onReplace={(person) => void withActiveStaff(person.uid, (current, active) => ({ ...current, people: changeRow(current.people, row.id, {
+              ...fromStaff(active, row.minutes), id: row.id, hours: row.hours, extraPay: undefined,
             }) }))}
+            onRestore={(person) => void withActiveStaff(person.uid, (current, active) => ({
+              ...current, people: changeRow(current.people, row.id, { tariff: active.tariff, manualTariff: false }),
+            }))}
             onRemove={() => change((current) => ({ ...current, people: current.people.filter((person) => person.id !== row.id) }))} />)}
         </section>
         <section className="card stack" aria-labelledby="finance-expenses">

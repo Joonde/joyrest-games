@@ -64,9 +64,14 @@ async function pageFor(cookie, viewport, isMobile = false) {
 async function visible(locator) { await locator.waitFor({ state: "visible", timeout: 20_000 }); }
 
 async function metric(page, label, expected) {
-  const value = page.locator(".finance-metrics > div").filter({ has: page.getByText(label, { exact: true }) }).locator("dd");
-  await visible(value);
-  assert.equal((await value.innerText()).replace(/\s/gu, "").replace("−", "-"), expected);
+  try {
+    await page.waitForFunction(({ label, expected }) => {
+      const row = Array.from(document.querySelectorAll(".finance-metrics > div")).find((item) => item.querySelector("dt")?.textContent === label);
+      return row?.querySelector("dd")?.textContent?.replace(/\s/gu, "").replace("−", "-") === expected;
+    }, { label, expected }, { timeout: 20_000 });
+  } catch (error) {
+    throw new Error(`Ожидалось значение «${label}» = ${expected}`, { cause: error });
+  }
 }
 
 async function screenshot(target, name) {
@@ -141,8 +146,11 @@ try {
   const mobile = await pageFor(owner, { width: 390, height: 1030 }, true);
   await mobile.goto(page.url());
   await metric(mobile, "Себестоимость", "23500,00₽");
-  const size = await mobile.evaluate(() => [document.documentElement.clientWidth, document.documentElement.scrollWidth]);
-  assert.equal(size[0], size[1], "горизонтальная прокрутка на телефоне");
+  for (const width of [320, 390]) {
+    await mobile.setViewportSize({ width, height: 1030 });
+    const size = await mobile.evaluate(() => [document.documentElement.clientWidth, document.documentElement.scrollWidth]);
+    assert.equal(size[0], size[1], `горизонтальная прокрутка на телефоне при ширине ${width}`);
+  }
   await screenshot(mobile.locator(".finance-totals"), "03-mobilnaya-svodka.png");
   await mobile.getByRole("button", { name: "Обновить по актуальным тарифам", exact: true }).click();
   await visible(mobile.getByRole("dialog").getByRole("heading", { name: "Обновить по актуальным тарифам?" }));
@@ -195,6 +203,61 @@ try {
   await visible(staffPage.getByText("Финансовый калькулятор доступен администратору агентства."));
   await request("GET", `/api/finance/drafts/${new URL(page.url()).searchParams.get("draft")}`, manager.cookie, undefined, 403);
   await request("GET", "/api/finance/context", first.cookie, undefined, 403);
+
+  const audit = await pageFor(owner, { width: 1440, height: 1000 });
+  await audit.goto(new URL("/studio/finance", base).href);
+  await audit.getByLabel("Название", { exact: true }).fill("Проверка количества и комиссии");
+  await audit.getByLabel("Длительность мероприятия, мин", { exact: true }).fill("120");
+  const auditTeam = audit.getByRole("region", { name: "Состав команды" });
+  const auditPay = audit.getByRole("region", { name: "Вознаграждения сотрудников" });
+  await auditTeam.getByLabel("Участник команды").selectOption(first.uid);
+  await request("PUT", `/api/staff/profiles/${first.uid}`, owner, { ...profile, revision: 2, tariff: { kind: "hour", kopecks: 600_000 } });
+  await auditTeam.getByRole("button", { name: "Добавить сотрудника", exact: true }).click();
+  await visible(auditPay.getByText("12 000,00 ₽", { exact: true }));
+  await metric(page, "Ведущие", "15000,00₽");
+
+  const auditSales = audit.getByRole("region", { name: "Пакеты и услуги" });
+  await auditSales.locator("summary").filter({ hasText: "Добавить из калькулятора сайта" }).click();
+  await auditSales.getByLabel("Тип позиции с сайта").selectOption("bundle");
+  await auditSales.getByLabel("Позиция с сайта").selectOption("kids");
+  await auditSales.getByLabel("Количество участников пакета").fill("11");
+  await auditSales.getByRole("button", { name: "Добавить по ценам сайта" }).click();
+  const kids = auditSales.locator(".finance-line").first();
+  await visible(kids.getByText("Цена сайта Не рассчитано · Цена определяется индивидуально", { exact: true }));
+  assert.equal(await kids.getByLabel("Длительность услуги, мин").inputValue(), "");
+  await kids.getByRole("button", { name: "Убрать услугу День рождения ребёнка" }).click();
+  await auditSales.getByLabel("Количество участников пакета").fill("10");
+  await auditSales.getByRole("button", { name: "Добавить по ценам сайта" }).click();
+  await visible(kids.getByText(/Цена сайта 10\s900,00\s₽/u));
+  assert.equal(await kids.getByLabel("Длительность услуги, мин").inputValue(), "90");
+  const saveReady = audit.getByRole("button", { name: "Сохранить расчёт", exact: true });
+  assert.equal(await saveReady.isEnabled(), true);
+  await kids.getByLabel("Количество услуг", { exact: true }).fill("");
+  assert.equal(await saveReady.isDisabled(), true);
+  await kids.getByLabel("Количество услуг", { exact: true }).fill("0");
+  assert.equal(await saveReady.isEnabled(), true);
+  await kids.getByLabel("Количество услуг", { exact: true }).fill("1");
+
+  await auditSales.getByRole("button", { name: "Добавить услугу вручную" }).click();
+  const separate = auditSales.locator(".finance-line").last();
+  await separate.getByLabel("Название услуги").fill("Дополнительная программа");
+  await separate.getByLabel("Согласованная цена единицы, ₽").fill("1000");
+  await auditTeam.getByRole("button", { name: "Добавить внешнего специалиста" }).click();
+  const commission = auditPay.locator(".finance-line").last();
+  await commission.getByLabel("Имя специалиста").fill("Комиссия теста");
+  await commission.getByLabel("Способ оплаты").selectOption("percent");
+  await commission.getByLabel("Комиссия, %", { exact: true }).fill("10");
+  await commission.getByLabel("База комиссии").selectOption("lines");
+  await commission.getByRole("checkbox", { name: "День рождения ребёнка", exact: true }).check();
+  await commission.getByRole("checkbox", { name: "Дополнительная программа", exact: true }).check();
+  await metric(audit, "Остальные специалисты", "1190,00₽");
+  await separate.getByRole("button", { name: "Убрать услугу Дополнительная программа" }).click();
+  const removeLine = audit.getByRole("dialog");
+  await removeLine.getByRole("button", { name: "Убрать услугу", exact: true }).click();
+  await metric(audit, "Остальные специалисты", "1090,00₽");
+  assert.equal(await saveReady.isEnabled(), true);
+  await audit.close();
+
   if (process.env.FINANCE_PUBLIC_CALC_URL) {
     const publicUrl = new URL(process.env.FINANCE_PUBLIC_CALC_URL);
     assert.equal(publicUrl.hostname, "127.0.0.1");
@@ -211,7 +274,7 @@ try {
     await publicPage.waitForFunction(() => document.getElementById("result")?.textContent?.replace(/\s+/gu, " ").includes("24 900"));
     await publicContext.close();
   }
-  console.log("Браузерная приёмка прошла: дробные часы и доплаты, обратный расчёт и убыток, подтверждения, история, обновление ставок, копия и разграничение доступа.");
+  console.log("Браузерная приёмка прошла: ставки из открытой формы, детский пакет, пустое количество, пересчёт комиссии, выплаты, история и права доступа.");
 } finally {
   await browser.close();
 }

@@ -26,9 +26,10 @@ export function DecimalField({ label, value, onChange, limit = FINANCE_UNIT_LIMI
       <input inputMode={signed ? "text" : "decimal"} value={entry ?? shown} onBlur={() => setEntry(null)} onFocus={() => setEntry(shown)} onChange={(event) => {
         const next = event.target.value.replace(/−/g, "-");
         if (!(signed ? /^[+-]?\d{0,10}(?:[.,]\d{0,2})?$/ : /^\d{0,10}(?:[.,]\d{0,2})?$/).test(next)) return;
-        setEntry(next);
         const parsed = toHundredths(next.replace(/^[+-]/, "").replace(/[.,]$/, ""));
-        onChange(parsed !== null && parsed <= limit ? next.startsWith("-") ? -parsed : parsed : null);
+        if (parsed !== null && parsed > limit) return;
+        setEntry(next);
+        onChange(parsed !== null && next.startsWith("-") ? -parsed : parsed);
       }} />
     </label>
   );
@@ -75,6 +76,7 @@ export function QuoteEditor({ catalog, day, guests, onAdd, disabled }: {
   const [kind, setKind] = useState<PriceSourceKind>("program");
   const [id, setId] = useState(catalog.formats[0]?.id ?? "");
   const [tier, setTier] = useState<number | null>(null);
+  const [guestOverride, setGuestOverride] = useState<number | null>();
   const [level, setLevel] = useState(catalog.levels[0]?.id ?? "standard");
   const [weekend, setWeekend] = useState(false);
   const [extras, setExtras] = useState<string[]>([]);
@@ -84,9 +86,12 @@ export function QuoteEditor({ catalog, day, guests, onAdd, disabled }: {
   const [error, setError] = useState("");
   const suggestedTier = guests === null ? 0 : catalog.tiers.findIndex((limit) => guests <= limit);
   const chosenTier = tier ?? (suggestedTier < 0 ? catalog.tiers.length : suggestedTier);
+  const bundleLimit = kind === "bundle" ? catalog.bundles.find((bundle) => bundle.id === id)?.maxGuests : undefined;
+  const bundleGuests = guestOverride === undefined ? guests : guestOverride;
   async function add() {
     if (!financeRepo || !id || busy || disabled) return;
-    const source: PriceSelection = { kind, id, day, tier: chosenTier, level, weekend, extras: extras.filter((extra) => extra !== id), addons, extension };
+    const source: PriceSelection = { kind, id, day, tier: chosenTier, ...(bundleLimit === undefined ? {} : { guests: bundleGuests }),
+      level, weekend, extras: extras.filter((extra) => extra !== id), addons, extension };
     setBusy(true);
     setError("");
     try {
@@ -104,18 +109,28 @@ export function QuoteEditor({ catalog, day, guests, onAdd, disabled }: {
           const next = event.target.value as PriceSourceKind;
           setKind(next);
           setId(products(catalog, next)[0]?.id ?? "");
+          setGuestOverride(undefined);
         }}>{Object.entries(PRICE_KINDS).map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select>
       </label>
       <label className="field"><span className="field__label">Позиция с сайта</span>
-        <select value={id} onChange={(event) => setId(event.target.value)}>{products(catalog, kind).map((value) => <option key={value.id} value={value.id}>{value.name}</option>)}</select>
+        <select value={id} onChange={(event) => { setId(event.target.value); setGuestOverride(undefined); }}>
+          {products(catalog, kind).map((value) => <option key={value.id} value={value.id}>{value.name}</option>)}
+        </select>
       </label>
       {(kind === "program" || kind === "bundle") && <>
-        <label className="field"><span className="field__label">Гостей по тарифу сайта</span>
+        {bundleLimit === undefined ? <label className="field"><span className="field__label">Гостей по тарифу сайта</span>
           <select value={chosenTier} onChange={(event) => setTier(Number(event.target.value))}>
             {catalog.tiers.map((count, index) => <option key={count} value={index}>До {count}</option>)}
             <option value={catalog.tiers.length}>Больше {catalog.tiers.at(-1)}</option>
           </select>
-        </label>
+        </label> : <label className="field">
+          <span className="field__label">Количество участников пакета</span>
+          <input type="number" min="1" max="10000" step="1" value={bundleGuests ?? ""} onChange={(event) => {
+            const count = event.target.valueAsNumber;
+            setGuestOverride(Number.isInteger(count) && count >= 1 && count <= 10_000 ? count : null);
+          }} />
+          <span className="muted small">Фиксированная цена при числе участников до {bundleLimit}.</span>
+        </label>}
         <label className="field"><span className="field__label">Формат ведущего</span>
           <select value={level} onChange={(event) => setLevel(event.target.value)}>{catalog.levels.map((value) => <option key={value.id} value={value.id}>{value.name}</option>)}</select>
         </label>
@@ -149,7 +164,7 @@ export function SaleFields({ row, total, repeated, onChange, onRemove }: { row: 
   return <div className="finance-line stack stack--tight">
     <div className="finance-fields">
       <label className="field"><span className="field__label">Название услуги</span><input value={row.title} maxLength={160} onChange={(event) => onChange({ title: event.target.value })} /></label>
-      <DecimalField label="Количество услуг" value={row.quantity} limit={FINANCE_QUANTITY_LIMIT} onChange={(quantity) => onChange({ quantity: quantity ?? 0 })} />
+      <DecimalField label="Количество услуг" value={row.quantity} limit={FINANCE_QUANTITY_LIMIT} onChange={(quantity) => onChange({ quantity })} />
       <DecimalField label="Согласованная цена единицы, ₽" value={row.agreed} onChange={(agreed) => onChange({ agreed })} />
       <MinutesField label="Длительность услуги, мин" value={row.minutes} onChange={(minutes) => onChange({ minutes })} />
       <label className="choice"><input type="checkbox" checked={row.hourly} onChange={(event) => onChange({ hourly: event.target.checked })} />Цена за час</label>
@@ -222,9 +237,9 @@ export function PeoplePicker({ people, onAdd, onExternal, count }: {
   </div>;
 }
 
-export function PersonFields({ row, lines, total, people, invalidPayment, onChange, onRemove, onReplace }: { row: FinancePerson; lines: FinanceSale[]; total: Money;
+export function PersonFields({ row, lines, total, people, invalidPayment, onChange, onRemove, onReplace, onRestore }: { row: FinancePerson; lines: FinanceSale[]; total: Money;
   people: FinanceStaff[]; invalidPayment: boolean; onChange: (patch: Partial<FinancePerson>) => void; onRemove: () => void;
-  onReplace: (staff: FinanceStaff) => void;
+  onReplace: (staff: FinanceStaff) => void; onRestore: (staff: FinanceStaff) => void;
 }) {
   const commission = row.tariff?.kind === "percent" || row.tariff?.kind === "mixed";
   const staff = people.find((person) => person.uid === row.uid);
@@ -244,7 +259,7 @@ export function PersonFields({ row, lines, total, people, invalidPayment, onChan
     <p className={row.tariff ? "muted small" : "error small"}>{row.tariff ? tariffLabel(row.tariff) : "Тариф не установлен. Укажите оплату для этого расчёта."}</p>
     {row.manualTariff ? <RateFields initial={row.tariff} onChange={(tariff) => onChange({ tariff })} /> : <div>
       <button type="button" className="btn btn--quiet" onClick={() => onChange({ manualTariff: true })}>Изменить оплату в расчёте</button></div>}
-    {row.manualTariff && staff && <div><button type="button" className="btn btn--quiet" onClick={() => onChange({ tariff: staff.tariff, manualTariff: false })}>Вернуть тариф из команды</button></div>}
+    {row.manualTariff && staff && <div><button type="button" className="btn btn--quiet" onClick={() => onRestore(staff)}>Вернуть тариф из команды</button></div>}
     {commission && <>
       <label className="field"><span className="field__label">База комиссии</span><select value={row.base.kind} onChange={(event) => {
         const kind = event.target.value;
@@ -252,11 +267,13 @@ export function PersonFields({ row, lines, total, people, invalidPayment, onChan
       }}><option value="revenue">Выручка после скидки</option><option value="lines">Выбранные услуги</option><option value="manual">Сумма вручную</option></select></label>
       {row.base.kind === "manual" && <DecimalField label="Сумма для начисления комиссии, ₽" value={row.base.amount} onChange={(amount) => onChange({ base: { kind: "manual", amount } })} />}
       {row.base.kind === "lines" && <fieldset className="finance-options"><legend>Услуги для комиссии до общей скидки</legend>
+        {row.base.ids.some((id) => !lines.some((line) => line.id === id)) && <p className="error small">Часть выбранных услуг удалена. Проверьте базу комиссии.</p>}
         {lines.length === 0 && <p className="muted small">Добавьте услуги в доходы.</p>}
         {lines.map((line) => <label className="choice" key={line.id}>
           <input type="checkbox" checked={row.base.kind === "lines" && row.base.ids.includes(line.id)} onChange={(event) => {
             if (row.base.kind !== "lines") return;
-            const ids = event.target.checked ? [...row.base.ids, line.id] : row.base.ids.filter((id) => id !== line.id);
+            const existing = row.base.ids.filter((id) => lines.some((item) => item.id === id));
+            const ids = event.target.checked ? [...existing, line.id] : existing.filter((id) => id !== line.id);
             onChange({ base: { kind: "lines", ids } });
           }} />{line.title || "Услуга"}
         </label>)}
@@ -272,11 +289,11 @@ export function PersonFields({ row, lines, total, people, invalidPayment, onChan
         onChange={(event) => onChange({ extraPay: { ...extra, note: event.target.value } })} /></label>
     </Fold>
     {invalidPayment && <p className="error small" role="status">Удержание превышает вознаграждение. Скорректируйте сумму, чтобы завершить расчёт.</p>}
-    {row.uid && <Fold title="Заменить сотрудника">
+    {people.some((person) => person.uid !== row.uid) && <Fold title="Заменить сотрудника">
       <label className="field"><span className="field__label">Новый сотрудник</span><select value={replacement} onChange={(event) => setReplacement(event.target.value)}>
         <option value="">Выберите сотрудника</option><StaffOptions people={people.filter((person) => person.uid !== row.uid)} />
       </select></label>
-      <p className="muted small">Рабочее время сохранится. Тариф и доплаты будут заменены настройками для нового сотрудника.</p>
+      <p className="muted small">Рабочее время сохранится. Подставится тариф нового сотрудника, доплаты можно задать заново.</p>
       <button type="button" className="btn btn--secondary" disabled={!selected} onClick={() => {
         if (selected) { onReplace(selected); setReplacement(""); }
       }}>Заменить в расчёте</button>
@@ -296,7 +313,7 @@ export function ExpenseFields({ row, total, onChange, onRemove }: { row: Finance
       <datalist id={categories}>{EXPENSE_CATEGORIES.map((category) => <option key={category} value={category} />)}</datalist>
       <label className="choice"><input type="checkbox" checked={row.kind === "percent"} onChange={(event) => onChange({ kind: event.target.checked ? "percent" : "amount" })} />Процент от выручки</label>
       {row.kind === "percent" ? <DecimalField label="Расход, %" value={row.basisPoints} limit={10_000} onChange={(basisPoints) => onChange({ basisPoints })} /> : <>
-        <DecimalField label="Количество" value={row.quantity} limit={FINANCE_QUANTITY_LIMIT} onChange={(quantity) => onChange({ quantity: quantity ?? 0 })} />
+        <DecimalField label="Количество" value={row.quantity} limit={FINANCE_QUANTITY_LIMIT} onChange={(quantity) => onChange({ quantity })} />
         <DecimalField label="Цена единицы, ₽" value={row.unit} onChange={(unit) => onChange({ unit })} />
       </>}
     </div>

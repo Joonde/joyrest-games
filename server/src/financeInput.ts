@@ -35,13 +35,14 @@ function codes(value: unknown, limit: number, pattern = CODE): string[] | null {
 export function readPriceSelection(value: unknown): PriceSelection | null {
   const raw = object(value);
   if (!raw) return null;
-  const { kind, id, day, tier, level, weekend, extras, addons, extension } = raw;
+  const { kind, id, day, tier, guests, level, weekend, extras, addons, extension } = raw;
   const otherFormats = codes(extras, 8, FINANCE_ID);
   const extrasList = codes(addons, 20, FINANCE_ID);
   if ((kind !== "program" && kind !== "bundle" && kind !== "addon" && kind !== "extension") ||
     typeof id !== "string" || !FINANCE_ID.test(id) || !date(day) || !integer(tier, 40) || typeof level !== "string" || !FINANCE_ID.test(level) ||
-    typeof weekend !== "boolean" || !otherFormats || !extrasList || !integer(extension, 30)) return null;
-  return { kind, id, day, tier, level, weekend, extras: otherFormats, addons: extrasList, extension };
+    (guests !== undefined && !nullableInteger(guests, 10_000)) || typeof weekend !== "boolean" ||
+    !otherFormats || !extrasList || !integer(extension, 30)) return null;
+  return { kind, id, day, tier, ...(guests === undefined ? {} : { guests }), level, weekend, extras: otherFormats, addons: extrasList, extension };
 }
 
 function readSale(value: unknown): FinanceSale | null {
@@ -54,7 +55,7 @@ function readSale(value: unknown): FinanceSale | null {
   const includes = codes(row.includes, 40);
   if (typeof id !== "string" || !FINANCE_ID.test(id) || title === null || detail === null || !includes ||
     (row.source !== null && !source) || !nullableInteger(standard, FINANCE_UNIT_LIMIT) || !nullableInteger(agreed, FINANCE_UNIT_LIMIT) ||
-    !nullableInteger(minutes, FINANCE_MINUTES_LIMIT) || !integer(quantity, FINANCE_QUANTITY_LIMIT) ||
+    !nullableInteger(minutes, FINANCE_MINUTES_LIMIT) || !nullableInteger(quantity, FINANCE_QUANTITY_LIMIT) ||
     typeof hourly !== "boolean" || typeof allowRepeat !== "boolean") return null;
   return { id, title, detail, source, includes, standard, agreed, minutes, quantity, hourly, allowRepeat };
 }
@@ -101,7 +102,7 @@ function readExpense(value: unknown): FinanceExpense | null {
   const category = text(row.category, 100);
   const note = text(row.note, 500);
   if (typeof id !== "string" || !FINANCE_ID.test(id) || (kind !== "amount" && kind !== "percent") ||
-    !integer(quantity, FINANCE_QUANTITY_LIMIT) || !nullableInteger(unit, FINANCE_UNIT_LIMIT) || !nullableInteger(basisPoints, 10_000) ||
+    !nullableInteger(quantity, FINANCE_QUANTITY_LIMIT) || !nullableInteger(unit, FINANCE_UNIT_LIMIT) || !nullableInteger(basisPoints, 10_000) ||
     title === null || category === null || note === null) return null;
   return { id, title, category, note, kind, quantity, unit, basisPoints };
 }

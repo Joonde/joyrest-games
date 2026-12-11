@@ -63,8 +63,8 @@ function TeamPage({ profile, manage }: { profile: UserProfile; manage: boolean }
       )}
       <div className={canSeeAvailability && tab !== "guides" ? "team-workspace" : undefined}>
         <div id={`team-panel-${tab}`} role={teamRepo ? "tabpanel" : undefined} className="stack">
-          {tab === "manage" ? <HostsManager profile={profile} availability={availability.members} /> : tab === "guides" ? <StaffGuides profile={profile} /> : (
-            <TeamList pros={tab === "pros"} profile={profile} canManage={canManage} availability={availability.members} selectedMember={params.get("member")} />
+          {tab === "manage" ? <HostsManager profile={profile} onMembershipChanged={availability.membershipChanged} availability={availability.members} /> : tab === "guides" ? <StaffGuides profile={profile} /> : (
+            <TeamList onMembershipChanged={availability.membershipChanged} pros={tab === "pros"} profile={profile} canManage={canManage} availability={availability.members} selectedMember={params.get("member")} />
           )}
         </div>
         {canSeeAvailability && tab !== "guides" && <TeamAvailabilityPanel {...availability} />}
@@ -75,12 +75,13 @@ function TeamPage({ profile, manage }: { profile: UserProfile; manage: boolean }
 
 const NO_HOSTS: HostAccount[] = [];
 
-function TeamList({ pros, profile, canManage, availability, selectedMember }: {
+function TeamList({ pros, profile, canManage, availability, selectedMember, onMembershipChanged }: {
   pros: boolean;
   profile: UserProfile;
   canManage: boolean;
   availability: TeamStatusRow[] | null;
   selectedMember: string | null;
+  onMembershipChanged: (uid: string, active: boolean) => void;
 }) {
   // Статусы меняются часто, а карточки перечитываем только при изменении состава или данных участника.
   const roster = JSON.stringify(availability?.map(({ uid, name, profession, avatar, owner }) => [uid, name, profession, avatar, owner]) ?? []);
@@ -93,7 +94,7 @@ function TeamList({ pros, profile, canManage, availability, selectedMember }: {
   }, [selectedMember, state.status, pros]);
   // Владельцу — те же действия, что в «Управлении», прямо на карточках (решение владельца 15 октября 2026).
   const [accounts, , updateAccounts] = useLoad(() => (canManage ? usersRepo.listHosts() : Promise.resolve(NO_HOSTS)), [canManage, roster]);
-  const admin = useHostAdmin(profile, updateAccounts);
+  const admin = useHostAdmin(profile, updateAccounts, { onMembershipChanged });
   const byUid = new Map((accounts.status === "ready" ? accounts.data : NO_HOSTS).map((h) => [h.uid, h]));
   const adminOf = (uid: string) => {
     const host = canManage ? byUid.get(uid) : undefined;
@@ -108,7 +109,7 @@ function TeamList({ pros, profile, canManage, availability, selectedMember }: {
           {staffRepo && professionOf(host.profession) === "host" && <li>{levelTitle(host.level) ?? "Без квалификации"}</li>}
           {staffRepo && professionOf(host.profession) === "host" && <li>{pointsLabel(host.points ?? 0)}</li>}
         </ul>
-        <ActionMenu icon="dots" label={`Действия: ${host.name}`} actions={actions} />
+        <ActionMenu className="staff-menu" icon="dots" label={`Действия: ${host.name}`} actions={actions} />
       </>
     );
   };

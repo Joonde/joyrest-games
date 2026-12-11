@@ -55,8 +55,23 @@ export function StaffProfileEditor({ member, styles, onSaved, onRefresh }: {
   }
 
   return (
-    <Fold title="Внутренняя карточка">
+    <Fold title="Тариф и внутренняя карточка">
       <form className="stack stack--tight" onSubmit={save}>
+        <label className="field">
+          <span className="field__label">Внутренний тариф</span>
+          <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+            <option value="">Не установлен</option>
+            {Object.entries(TARIFF_KIND).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
+        {kind && kind !== "percent" && <label className="field">
+          <span className="field__label">Сумма, ₽</span>
+          <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        </label>}
+        {(kind === "percent" || kind === "mixed") && <label className="field">
+          <span className="field__label">Процент от заказа</span>
+          <input inputMode="decimal" value={percent} onChange={(e) => setPercent(e.target.value)} />
+        </label>}
         <label className="field">
           <span className="field__label">Опыт работы</span>
           <select value={form.experience ?? ""} onChange={(e) => setForm({ ...form, experience: (e.target.value || null) as AgencyStaffProfile["experience"] })}>
@@ -83,21 +98,6 @@ export function StaffProfileEditor({ member, styles, onSaved, onRefresh }: {
           <span className="field__label">Внутреннее описание</span>
           <textarea value={form.note} rows={3} maxLength={STAFF_NOTE_MAX} onChange={(e) => setForm({ ...form, note: e.target.value })} />
         </label>
-        <label className="field">
-          <span className="field__label">Внутренний тариф</span>
-          <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-            <option value="">Не установлен</option>
-            {Object.entries(TARIFF_KIND).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </select>
-        </label>
-        {kind && kind !== "percent" && <label className="field">
-          <span className="field__label">Сумма, ₽</span>
-          <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-        </label>}
-        {(kind === "percent" || kind === "mixed") && <label className="field">
-          <span className="field__label">Процент от заказа</span>
-          <input inputMode="decimal" value={percent} onChange={(e) => setPercent(e.target.value)} />
-        </label>}
         <div className="row">
           <button type="submit" className="btn btn--secondary" disabled={busy || outdated}>Сохранить карточку</button>
           {outdated && <button type="button" className="btn btn--quiet" onClick={onRefresh}>Обновить данные</button>}

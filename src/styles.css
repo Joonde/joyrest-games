@@ -940,6 +940,48 @@ a {
   }
 }
 
+/* Управление командой: редактор и открытое меню занимают всю ширину своей карточки. */
+.staff-management { container: staff-management / inline-size; }
+.people.staff-list > li,
+.team-card__admin:has(.staff-menu) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px 8px;
+}
+
+.staff-list .people__text,
+.staff-list > li > .fold { grid-column: 1 / -1; }
+.staff-list .people__actions,
+.staff-menu.action-menu { display: contents; }
+
+.staff-list .people__actions > .btn { justify-self: start; max-width: 100%; }
+.staff-menu > .menu-button { justify-self: end; }
+.staff-menu > .menu {
+  position: static;
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  box-shadow: none;
+}
+.staff-archive { margin-top: 16px; }
+.staff-archive > .fold__body { padding-inline: 8px; }
+.staff-management .fold__body { grid-template-columns: minmax(0, 1fr); }
+.staff-management :is(.field, .pick-chip, .staff-style-options) { min-width: 0; max-width: 100%; }
+.staff-management :is(select, input, textarea) { min-width: 0; width: 100%; }
+.staff-management :is(.pick-chip, .fold__title) { overflow-wrap: anywhere; }
+.staff-management .seg__btn { min-height: 44px; }
+@media (max-width: 480px) {
+  .staff-management.card { padding-inline: 14px; }
+  .people.staff-list > li { padding: 12px; }
+  .staff-list .fold__body { padding-inline: 12px; }
+}
+@container staff-management (min-width: 560px) {
+  .staff-list > li:has(.people__actions) { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .staff-list > li:has(.people__actions) > .people__text { grid-column: 1; }
+}
+
 /* Временный пароль: крупно, моноширинно по цифрам, без переносов. */
 .credentials {
   margin: 0;

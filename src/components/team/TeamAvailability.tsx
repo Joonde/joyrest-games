@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { TEAM_STATUS, type TeamStatus, type TeamStatusRow } from "../../core/agencyAvailability";
 import { dayTitle, rangeLabel } from "../../core/calendar";
@@ -13,6 +13,11 @@ export function useTeamAvailability(enabled: boolean) {
   const [members, setMembers] = useState<TeamStatusRow[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [denied, setDenied] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const membershipChanged = useCallback((uid: string, active: boolean) => {
+    if (!active) setMembers((current) => current?.filter((member) => member.uid !== uid) ?? null);
+    setRevision((value) => value + 1);
+  }, []);
   useEffect(() => {
     const repo = calendarRepo;
     if (!repo || !enabled) return;
@@ -51,8 +56,8 @@ export function useTeamAvailability(enabled: boolean) {
       window.removeEventListener("online", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [enabled]);
-  return { members: enabled ? members : null, failed: enabled && failed, denied: enabled && denied };
+  }, [enabled, revision]);
+  return { membershipChanged, members: enabled ? members : null, failed: enabled && failed, denied: enabled && denied };
 }
 
 export function TeamAvatar({ uid, name, avatar, status }: { uid: string; name: string; avatar?: string | null; status?: TeamStatus }) {

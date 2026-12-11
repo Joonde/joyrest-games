@@ -182,6 +182,12 @@ try {
   assert.ok(goals && goals.y + goals.height <= variant.viewportSize().height, "цели и рекомендуемая цена в кадре");
   await screenshot(variant, "02-obratnyy-raschet.png");
   await variant.close();
+  // Задержка справочника при открытии следующего расчёта: ввод сразу после смены URL
+  // должен попасть в новый черновик, даже если сеть медленная.
+  await mobile.route("**/api/finance/context", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    await route.continue();
+  }, { times: 1 });
   await mobile.getByRole("button", { name: "Удалить расчёт", exact: true }).click();
   await mobile.getByRole("dialog").getByRole("button", { name: "Удалить расчёт", exact: true }).click();
   await mobile.waitForURL((value) => !value.searchParams.has("draft"));
@@ -190,6 +196,7 @@ try {
   assert.equal(await mobile.getByRole("button", { name: "Сохранить расчёт", exact: true }).isDisabled(), true);
   await mobile.getByRole("button", { name: "Сохранить черновик", exact: true }).click();
   await mobile.waitForURL(/\?draft=/u);
+  assert.equal(await mobile.getByLabel("Название", { exact: true }).inputValue(), "Черновик без цены");
   await mobile.getByRole("button", { name: "Очистить калькулятор", exact: true }).click();
   const clear = mobile.getByRole("dialog");
   await clear.getByRole("button", { name: "Отмена", exact: true }).click();

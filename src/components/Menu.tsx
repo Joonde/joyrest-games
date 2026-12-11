@@ -46,6 +46,11 @@ export function ActionMenu({ actions, label, icon = "burger", className }: Props
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  function closeToTrigger() {
+    setOpen(false);
+    triggerRef.current?.focus({ preventScroll: true });
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -53,7 +58,7 @@ export function ActionMenu({ actions, label, icon = "burger", className }: Props
       if (!wrapRef.current?.contains(event.target as Node)) setOpen(false);
     }
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") closeToTrigger();
     }
     document.addEventListener("pointerdown", onPointer);
     document.addEventListener("keydown", onKey);
@@ -67,6 +72,7 @@ export function ActionMenu({ actions, label, icon = "burger", className }: Props
     <div className={["action-menu", className].filter(Boolean).join(" ")} ref={wrapRef}>
       <button
         type="button"
+        ref={triggerRef}
         className="btn btn--secondary menu-button"
         aria-label={label}
         aria-haspopup="menu"
@@ -87,7 +93,7 @@ export function ActionMenu({ actions, label, icon = "burger", className }: Props
         <ul className="menu" id={menuId} role="menu">
           {actions.map((action) => (
             <li key={action.label} role="none">
-              <ActionButton action={action} onDone={() => setOpen(false)} />
+              <ActionButton action={action} onDone={closeToTrigger} />
             </li>
           ))}
         </ul>

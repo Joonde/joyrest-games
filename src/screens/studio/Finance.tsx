@@ -54,7 +54,7 @@ function FinancePage({ profile }: { profile: UserProfile }) {
     {!repo ? <p className="muted">Финансовый калькулятор доступен администратору агентства.</p> : opened.status === "loading" ? <ListSkeleton />
       : opened.status === "error" ? <><LoadFailedInline onRetry={retry} /><button type="button" className="btn btn--secondary" onClick={() => setParams({})}>Открыть новый расчёт</button></>
       : opened.data?.key === key ? <FinanceWorkspace key={key} repo={repo} opened={opened.data}
-        onOpen={(id) => setParams(id ? { draft: id } : {})} onSaved={(id) => setParams({ draft: id }, { replace: true })} /> : <ListSkeleton />}
+        onNavigate={(id, replace) => setParams(id ? { draft: id } : {}, { replace })} /> : <ListSkeleton />}
   </main>;
 }
 
@@ -71,8 +71,8 @@ function showError(error: unknown): string {
   return "Операция не выполнена. Проверьте данные и соединение.";
 }
 
-function FinanceWorkspace({ repo, opened, onOpen, onSaved }: { repo: FinanceRepository; opened: Opened;
-  onOpen: (id: string | null) => void; onSaved: (id: string) => void;
+function FinanceWorkspace({ repo, opened, onNavigate }: { repo: FinanceRepository; opened: Opened;
+  onNavigate: (id: string | null, replace: boolean) => void;
 }) {
   const [id] = useState(() => opened.saved?.id ?? crypto.randomUUID());
   const [stored, setStored] = useState(opened.saved);
@@ -83,6 +83,7 @@ function FinanceWorkspace({ repo, opened, onOpen, onSaved }: { repo: FinanceRepo
   const [feedback, setFeedback] = useState("");
   const [failure, setFailure] = useState("");
   const [closed, setClosed] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const [remove, setRemove] = useState(false);
   const [dialog, confirm] = useConfirm();
   const [search, setSearch] = useState("");
@@ -115,6 +116,17 @@ function FinanceWorkspace({ repo, opened, onOpen, onSaved }: { repo: FinanceRepo
     setFailure("");
   }
 
+  function openDraft(nextId: string | null, replace = false) {
+    const nextKey = nextId ? `draft:${nextId}` : "new";
+    if (opened.key === nextKey) return;
+    setSwitching(true);
+    onNavigate(nextId, replace);
+  }
+
+  function editFields(patch: Partial<FinanceInput>) {
+    change((current) => ({ ...current, ...patch }));
+  }
+
   function guard(title: string, run: () => void) {
     if (!dirty) run();
     else confirm({ title, text: "В открытом расчёте есть несохранённые изменения.", confirmLabel: "Продолжить", run });
@@ -140,7 +152,7 @@ function FinanceWorkspace({ repo, opened, onOpen, onSaved }: { repo: FinanceRepo
       setDirty(false);
       setFeedback(copy ? "Копия сохранена." : status === "ready" ? "Расчёт сохранён." : "Черновик сохранён.");
       reloadDrafts();
-      onSaved(saved.id);
+      openDraft(saved.id, true);
     } catch (error) { fail(error); }
     finally { setBusy(false); }
   }
@@ -152,7 +164,7 @@ function FinanceWorkspace({ repo, opened, onOpen, onSaved }: { repo: FinanceRepo
       await repo.remove(id, revision);
       setDirty(false);
       setRemove(false);
-      onOpen(null);
+      openDraft(null);
     } catch (error) {
       setRemove(false);
       fail(error);
@@ -227,6 +239,7 @@ function FinanceWorkspace({ repo, opened, onOpen, onSaved }: { repo: FinanceRepo
     } else removeLine();
   }
 
+  if (switching) return <ListSkeleton />;
   if (closed) return <p className="error" role="alert">Доступ к финансовому калькулятору закрыт.</p>;
   return <>
     <nav className="finance-nav" aria-label="Разделы расчёта">
@@ -242,7 +255,7 @@ function FinanceWorkspace({ repo, opened, onOpen, onSaved }: { repo: FinanceRepo
       {drafts.status === "error" && <LoadFailedInline onRetry={reloadDrafts} />}
       {drafts.status === "ready" && <>
         {drafts.data.drafts.length === 0 ? <p className="muted">Расчётов пока нет.</p> : <ul className="finance-list">{drafts.data.drafts.map((draft) => <li key={draft.id}>
-          <button type="button" className="btn btn--quiet" disabled={draft.id === id || busy} onClick={() => guard("Открыть другой расчёт?", () => onOpen(draft.id))}>{draft.title}</button>
+          <button type="button" className="btn btn--quiet" disabled={draft.id === id || busy} onClick={() => guard("Открыть другой расчёт?", () => openDraft(draft.id))}>{draft.title}</button>
           <span className="muted small">{draft.status === "ready" ? "Готов" : "Черновик"} · <time dateTime={new Date(draft.updatedAt).toISOString()}>{new Date(draft.updatedAt).toLocaleDateString("ru-RU")}</time></span>
         </li>)}</ul>}
         <div className="row">
@@ -258,8 +271,8 @@ function FinanceWorkspace({ repo, opened, onOpen, onSaved }: { repo: FinanceRepo
             <span className="finance-state">{dirty ? "Есть изменения" : stored?.status === "ready" ? "Готов" : "Черновик"}</span>
           </div>
           <div className="finance-fields">
-            <label className="field"><span className="field__label">Название</span><input maxLength={160} value={data.title} onChange={(event) => change((current) => ({ ...current, title: event.target.value }))} /></label>
-            <label className="field"><span className="field__label">Дата мероприятия</span><input type="date" value={data.day ?? ""} onChange={(event) => change((current) => ({ ...current, day: event.target.value || null }))} /></label>
+            <label className="field"><span className="field__label">Название</span><input maxLength={160} value={data.title} onChange={(event) => editFields({ title: event.target.value })} /></label>
+            <label className="field"><span className="field__label">Дата мероприятия</span><input type="date" value={data.day ?? ""} onChange={(event) => editFields({ day: event.target.value || null })} /></label>
             <MinutesField label="Длительность мероприятия, мин" value={data.minutes} onChange={(minutes) => change((current) => ({ ...current, minutes }))} />
             <label className="field"><span className="field__label">Количество гостей</span><input type="number" min="0" max="10000" step="1" value={data.guests ?? ""} onChange={(event) => {
               const value = event.target.valueAsNumber;
@@ -273,7 +286,7 @@ function FinanceWorkspace({ repo, opened, onOpen, onSaved }: { repo: FinanceRepo
             </form>
             {events.status === "error" && <LoadFailedInline onRetry={reloadEvents} />}
             {events.status === "ready" && <label className="field"><span className="field__label">Связанное мероприятие</span>
-              <select value={data.eventId ?? ""} onChange={(event) => change((current) => ({ ...current, eventId: event.target.value || null }))}>
+              <select value={data.eventId ?? ""} onChange={(event) => editFields({ eventId: event.target.value || null })}>
                 <option value="">Самостоятельный расчёт</option>
                 {data.eventId && !events.data.some((item) => item.id === data.eventId) && <option value={data.eventId}>Выбранное мероприятие</option>}
                 {events.data.map((item) => <option key={item.id} value={item.id}>{item.day} · {item.title || "Мероприятие"}{item.cancelled ? " (отменено)" : ""}</option>)}
@@ -287,7 +300,7 @@ function FinanceWorkspace({ repo, opened, onOpen, onSaved }: { repo: FinanceRepo
           </Fold>
           <Fold title="Комментарий к расчёту" value={data.note ? "Заполнен" : undefined}>
             <label className="field"><span className="field__label">Внутренний комментарий</span><textarea rows={2} maxLength={1000} value={data.note ?? ""}
-              onChange={(event) => change((current) => ({ ...current, note: event.target.value }))} /></label>
+              onChange={(event) => editFields({ note: event.target.value })} /></label>
           </Fold>
           {programLines(data.program).map((line) => <p className="muted small" key={line}>{line}</p>)}
           {stored && <p className="muted small">{stored.createdAt !== null ? `Создан ${new Date(stored.createdAt).toLocaleDateString("ru-RU")} · ` : ""}
@@ -382,7 +395,7 @@ function FinanceWorkspace({ repo, opened, onOpen, onSaved }: { repo: FinanceRepo
           {revision > 0 && <button type="button" className="btn btn--secondary" disabled={!canSave} onClick={() => void save("draft", true)}>Дублировать расчёт</button>}
           <div className="row">
             <button type="button" className="btn btn--quiet" onClick={() => guard("Открыть новый расчёт?", () => {
-              if (revision > 0 || opened.input.eventId) onOpen(null);
+              if (revision > 0 || opened.input.eventId) openDraft(null);
               else { setData(newFinanceInput()); setDirty(false); setFeedback(""); setFailure(""); }
             })}>Новый расчёт</button>
             <button type="button" className="btn btn--quiet" onClick={() => confirm({ title: "Очистить калькулятор?", text: "Будут очищены поля открытого расчёта. Сохранённая версия останется в истории до следующего сохранения.", confirmLabel: "Очистить", run: () => change(() => newFinanceInput()) })}>Очистить калькулятор</button>

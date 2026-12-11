@@ -12,7 +12,7 @@ export const TARIFF_KIND = {
   event: "За мероприятие",
   order: "За обработку заказа",
   percent: "Процент от заказа",
-  mixed: "Фиксированная сумма плюс процент",
+  mixed: "Сумма + процент",
 } as const;
 
 export const MAX_STAFF_AMOUNT = 100_000_000_00;

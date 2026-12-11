@@ -34,7 +34,7 @@ async function create(name, profession) {
   const { account, temporaryPassword } = await (await request("POST", "/api/users", owner, { email, name, profession })).json();
   const cookie = await login(email, temporaryPassword);
   await request("POST", "/api/auth/password", cookie, { currentPassword: temporaryPassword, newPassword: temporaryPassword });
-  return { uid: account.uid, cookie };
+  return { uid: account.uid, cookie, email, password: temporaryPassword };
 }
 
 const name = `Ведущий проверки ${suffix}`;
@@ -65,12 +65,25 @@ async function visible(locator, timeout = 20_000) {
   await locator.waitFor({ state: "visible", timeout });
 }
 
+// Проверяем положение каждого элемента внутри карточки и возможность нажать в его центр.
+async function reachable(container, locator) {
+  for (const control of await locator.all()) {
+    if (!(await control.isVisible())) continue;
+    await control.evaluate((node) => node.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }));
+    const item = await control.boundingBox();
+    const parent = await container.boundingBox();
+    assert.ok(item && parent && item.x >= parent.x - 1 && item.x + item.width <= parent.x + parent.width + 1,
+      `Элемент выходит за границы: ${await control.evaluate((el) => el.getAttribute("aria-label") ?? el.outerHTML.slice(0, 100))}`);
+    await control.click({ trial: true, timeout: 3500 });
+  }
+}
+
 try {
   const adminPage = await pageFor(owner, { width: 1366, height: 900 });
   const salesPage = await pageFor(sales.cookie, { width: 390, height: 844 }, true);
   const staffPage = await pageFor(host.cookie, { width: 390, height: 844 }, true);
   await adminPage.goto(new URL("/studio/team?tab=manage", base).href);
-  const card = adminPage.locator(".people > li").filter({ hasText: name });
+  const card = adminPage.getByRole("list", { name: "Текущий состав" }).locator(":scope > li").filter({ hasText: name });
   await visible(card.getByText("Тариф не установлен"));
   const editor = card.locator("details");
   await editor.locator("summary").click();
@@ -89,6 +102,31 @@ try {
   assert.equal(await editor.getByLabel("Личный транспорт").inputValue(), "yes");
   assert.equal(await editor.getByRole("button", { name: "Интерактивный", exact: true }).getAttribute("aria-pressed"), "true");
   await noOverflow(adminPage);
+
+  const actions = card.getByRole("button", { name: `Действия: ${name}` });
+  const staffDialog = adminPage.getByRole("dialog");
+  for (const width of [320, 390, 720, 900, 1024, 1366]) {
+    await adminPage.setViewportSize({ width, height: width < 400 ? 568 : 900 });
+    await noOverflow(adminPage);
+    await reachable(card, editor.locator("select, input, textarea, button"));
+    await actions.click();
+    await reachable(card, card.getByRole("menuitem"));
+    await noOverflow(adminPage);
+    await adminPage.keyboard.press("Escape");
+    assert.equal(await actions.getAttribute("aria-expanded"), "false");
+  }
+  await adminPage.setViewportSize({ width: 320, height: 568 });
+  for (const label of ["Профессия", "Роль доступа", "Квалификация и стаж", "Баллы", "Новый временный пароль"]) {
+    await actions.click();
+    await card.getByRole("menuitem", { name: label, exact: true }).click();
+    await visible(staffDialog);
+    assert.ok(await staffDialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), label);
+    await reachable(staffDialog, staffDialog.locator("button:enabled, select, input:enabled, textarea"));
+    await adminPage.keyboard.press("Escape");
+    await staffDialog.waitFor({ state: "hidden" });
+    assert.ok(await actions.evaluate((el) => document.activeElement === el));
+  }
+  await adminPage.setViewportSize({ width: 1366, height: 900 });
 
   await staffPage.goto(new URL("/studio/team?tab=team", base).href);
   await visible(staffPage.getByRole("heading", { name, exact: true }));
@@ -127,6 +165,16 @@ try {
 
   const secondName = `Новый участник ${suffix}`;
   const second = await create(secondName, "dj");
+  await adminPage.reload();
+  await adminPage.getByRole("group", { name: "Кого показать" }).getByRole("button", { name: "Другие профессии" }).click();
+  const otherCard = adminPage.getByRole("list", { name: "Текущий состав" }).locator(":scope > li").filter({ hasText: secondName });
+  await otherCard.getByRole("button", { name: `Действия: ${secondName}` }).click();
+  await otherCard.getByRole("menuitem", { name: "Профессия", exact: true }).click();
+  const selectedProfession = staffDialog.getByRole("button", { name: "Диджей", exact: true });
+  await visible(selectedProfession);
+  assert.equal(await selectedProfession.getAttribute("aria-pressed"), "true");
+  await staffDialog.getByRole("button", { name: "Отмена", exact: true }).click();
+  await adminPage.getByRole("group", { name: "Кого показать" }).getByRole("button", { name: "Ведущие" }).click();
   const rosterPanel = salesPage.getByRole("complementary", { name: "Доступность команды" });
   if ((await rosterPanel.locator("details").first().getAttribute("open")) === null) {
     await rosterPanel.locator("summary").first().click();
@@ -158,14 +206,44 @@ try {
   await request("GET", "/api/team", host.cookie);
   await remove.click();
   await confirmation.getByRole("button", { name: "Да, удалить" }).click();
-  await visible(card.getByRole("button", { name: "Включить доступ" }));
+  await card.waitFor({ state: "detached" });
+  await ownerEntry.waitFor({ state: "detached", timeout: 3500 });
+  await adminPage.reload();
+  const archive = adminPage.locator("details.staff-archive");
+  await visible(archive.locator(":scope > summary"));
+  assert.equal(await card.count(), 0);
+  assert.equal(await archive.getAttribute("open"), null);
+  await archive.locator(":scope > summary").click();
+  const oldCard = archive.locator(".people > li").filter({ hasText: name });
+  await visible(oldCard.getByRole("button", { name: "Вернуть в команду" }));
+  const roster = await (await request("GET", "/api/team", owner)).json();
+  assert.ok(!roster.some((item) => item.uid === host.uid));
+  const financePeople = await (await request("GET", "/api/finance/context", owner)).json();
+  assert.ok(!financePeople.people.some((item) => item.uid === host.uid));
   await request("GET", "/api/team", host.cookie, undefined, 401);
   const archived = await (await request("GET", "/api/events?scope=cancelled", owner)).json();
   assert.equal(archived.events.find((item) => item.id === eventId)?.hostId, host.uid);
   const upcoming = await (await request("GET", `/api/events?scope=upcoming&hostId=${host.uid}`, owner)).json();
   assert.equal(upcoming.events.find((item) => item.id === futureId)?.hostId, host.uid);
-  await visible(card.getByText(/1\s500,5\s₽\s\+\s7,25%/u));
-  console.log("Браузерная приёмка прошла: карточка и архив, три роли, две ширины, два контекста календаря и отзыв доступа.");
+  await visible(oldCard.getByText(/1\s500,5\s₽\s\+\s7,25%/u));
+  await oldCard.getByRole("button", { name: "Вернуть в команду" }).click();
+  await confirmation.getByRole("button", { name: "Вернуть в команду" }).click();
+  await visible(card.getByRole("button", { name: "Удалить из команды" }));
+  await visible(ownerEntry);
+  await request("GET", "/api/team", host.cookie, undefined, 401);
+  await request("GET", "/api/team", await login(host.email, host.password));
+  await adminPage.goto(new URL("/studio/team?tab=team", base).href);
+  await adminPage.setViewportSize({ width: 320, height: 568 });
+  const publicCard = adminPage.locator(".team-card").filter({ has: adminPage.getByRole("heading", { name, exact: true }) });
+  await publicCard.getByRole("button", { name: `Действия: ${name}` }).click();
+  await reachable(publicCard, publicCard.getByRole("menuitem"));
+  await publicCard.getByRole("menuitem", { name: "Удалить из команды" }).click();
+  await confirmation.getByRole("button", { name: "Да, удалить" }).click();
+  await publicCard.waitFor({ state: "detached" });
+  await adminPage.reload();
+  await visible(adminPage.locator(".team-card").first());
+  assert.equal(await publicCard.count(), 0);
+  console.log("Пройдены тариф, меню и окна на шести ширинах, удаление из двух вкладок, архив, восстановление, назначения и отзыв старой сессии.");
 } finally {
   await browser.close();
 }

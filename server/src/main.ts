@@ -1,6 +1,7 @@
 /** Точка входа сервера в контейнере: настройки из переменных окружения. */
 import { resolve } from "node:path";
 import postgres from "postgres";
+import { registerMotionLab } from "./motionLab";
 import { buildApp, parseDataBackend } from "./app";
 import { scheduleCleanup } from "./cleanup";
 import { startChannel } from "./channel";
@@ -96,6 +97,11 @@ const app = buildApp({
     return true;
   },
 });
+
+// Техническая репетиция только на отдельной тестовой платформе.
+if (!lite && siteHosts.includes("test.joy-rest.ru") && platformUrl === "https://test.games.joy-rest.ru") {
+  registerMotionLab(app, "/app/test-motion");
+}
 
 if (!lite && siteDir && siteHosts.length > 0 && isOn(process.env.SITE_ENABLED) && !(leadToken && leadChat)) {
   app.log.warn("Уведомления о заявках в Telegram выключены: нет LEAD_TELEGRAM_TOKEN или LEAD_TELEGRAM_CHAT_ID (sudo joyrest lead-bot). Заявки и вопросы сохраняются в «Клиенты»");

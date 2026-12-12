@@ -7,7 +7,7 @@ WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
-RUN npm run build && npm run build:server && npm run build:site
+RUN npm run build && npm run build:server && npm run build:site && node test-motion/build-demo.cjs
 
 FROM node:22-bookworm-slim
 ARG APP_VERSION=dev
@@ -23,6 +23,7 @@ COPY --from=build /src/dist ./public
 # Сайт агентства joy-rest.ru (site/ → build/site, scripts/build-site.ts).
 COPY --from=build /src/build/site ./site
 COPY --from=build /src/build/server ./server
+COPY --from=build /src/test-motion/web ./test-motion
 COPY server/migrations ./migrations
 COPY deploy ./deploy
 # Очередь постов Telegram-канала и ролики (server/src/channel.ts).

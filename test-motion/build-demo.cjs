@@ -1,0 +1,59 @@
+const es = require("esbuild"),
+  fs = require("fs");
+(async () => {
+  const output = await es.build({
+    bundle: true,
+    entryPoints: ["test-motion/lab.tsx"],
+    write: false,
+    outdir: "portable",
+    jsx: "automatic",
+    minify: true,
+    define: { "process.env.NODE_ENV": '"production"' },
+    plugins: [
+      {
+        name: "offline",
+        setup(build) {
+          build.onResolve({ filter: /^\.\.\/\.\.\/data$/ }, () => ({ namespace: "local", path: "mock" }));
+          build.onLoad({ filter: /.*/, namespace: "local" }, () => ({
+            contents: "export const clock={offset:()=>0,sync:async()=>0}",
+          }));
+        },
+      },
+    ],
+  });
+  const text = (ext) => output.outputFiles.find((a) => a.path.endsWith(ext)).text;
+  const fonts = [400, 600]
+    .flatMap((n) =>
+      ["cyrillic", "latin"].map(
+        (k) =>
+          "@font-face{font-family:Jost;font-weight:" +
+          n +
+          ";src:url(data:font/woff2;base64," +
+          fs.readFileSync("public/fonts/jost-" + k + "-" + n + "-normal.woff2").toString("base64") +
+          ') format("woff2");unicode-range:' +
+          (k === "latin" ? "U+0000-00FF,U+2000-206F" : "U+0400-052F,U+2116") +
+          "}",
+      ),
+    )
+    .join("");
+  const notice = [
+    "public/fonts/OFL.txt",
+    "node_modules/react/LICENSE",
+    "node_modules/react-dom/LICENSE",
+    "node_modules/scheduler/LICENSE",
+  ]
+    .map((p) => fs.readFileSync(p, "utf8"))
+    .join("\n")
+    .replaceAll("--", "—");
+  fs.writeFileSync(
+    "test-motion/web/memory.html",
+    '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>JoyRest • Запомни движение</title><!--' +
+      notice +
+      "--><style>" +
+      fonts +
+      text(".css") +
+      '</style><body><div id="room"></div><script>' +
+      text(".js").replaceAll("</script", "<\\/script") +
+      "</script></body></html>",
+  );
+})();

@@ -1,0 +1,87 @@
+# Проверка реальных сессий на общей тестовой платформе. Только по запросу и только для точной версии.
+name: Проверка игры Запомни движение
+
+on:
+  push:
+    branches: ["claude/memory-iphone-test"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Личная игра и команды
+    if: contains(github.event.head_commit.message, '[memory-check]')
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: e2e
+      cancel-in-progress: false
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Браузер
+        run: |
+          mkdir -p /tmp/e2e && cp scripts/e2e/memory.mjs /tmp/e2e/
+          cd /tmp/e2e && npm init -y >/dev/null && npm i --no-audit --no-fund playwright@1.56.1
+          npx playwright install --with-deps chromium || npx playwright install chromium  # зеркало Ubuntu недоступно — у сборщика GitHub системные библиотеки уже есть
+      - name: Проверка сборки на тестовом адресе
+        run: |
+          for i in $(seq 1 74); do
+            v=$(curl -fsS --max-time 8 https://test.games.joy-rest.ru/health | jq -r '.version' || true)
+            [ "$v" = "$GITHUB_SHA" ] && exit 0
+            sleep 12
+          done
+          echo "На тестовой платформе другая версия. Игровые сессии создавать не будем."
+          exit 1
+      - name: Проверка движений
+        working-directory: /tmp/e2e
+        run: node memory.mjs
+        env:
+          LOAD_HOST_EMAIL: load@joy-rest.ru
+          LOAD_HOST_PASSWORD: ${{ secrets.LOAD_HOST_PASSWORD }}
+      - name: Итоги
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: memory-results
+          path: /tmp/e2e/memory-report.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  report:
+    name: Итоги проверки в e2e-shots
+    needs: check
+    if: always() && needs.check.result != 'skipped'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: memory-results
+          path: /tmp/results
+        continue-on-error: true
+      - name: Записать отчёт
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -f /tmp/results/memory-report.json || exit 0
+          git init -q repo && cd repo
+          git config user.name "joyrest-ci"
+          git config user.email "ci@joy-rest.ru"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin e2e-shots && git checkout -q -B e2e-shots FETCH_HEAD || exit 1
+          mkdir -p memory
+          cp /tmp/results/memory-report.json "memory/${GITHUB_SHA}.json"
+          git add "memory/${GITHUB_SHA}.json"
+          git commit -qm "Проверка движений ${GITHUB_SHA::8}" || exit 0
+          for i in 1 2 3; do
+            git push -q origin HEAD:e2e-shots && exit 0
+            git fetch -q --depth 1 origin e2e-shots && git rebase -q FETCH_HEAD || break
+          done
+          exit 1

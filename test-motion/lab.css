@@ -1,0 +1,378 @@
+html {
+  color-scheme: dark;
+  --sea: #6af5c3;
+  font:
+    16px/1.35 Jost,
+    Arial,
+    sans-serif;
+  color: #f5f6ff;
+  background: #0d0f1c;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(ellipse at 30% 42%, #21203f 0, transparent 73%);
+}
+button {
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  touch-action: manipulation;
+  border: 0;
+  border-radius: 12px;
+  padding: 12px 19px;
+  font-weight: 600;
+  background: #242742;
+}
+button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+button:hover:enabled {
+  filter: brightness(1.25);
+}
+main {
+  max-width: 1380px;
+  margin: auto;
+  padding: 0 4.5% 2.5%;
+}
+header,
+.stripe,
+.lab-menu,
+.lab-brand,
+.mode {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+header {
+  height: 82px;
+  border-bottom: 1px solid #ffffff1a;
+}
+.quiet {
+  border: 1px solid #373b55;
+  background: #191c30;
+  padding: 10px 15px;
+  color: #d4d7f0;
+  font-size: 15px;
+}
+.lab-brand {
+  font-weight: 600;
+  font-size: 1.75rem;
+  gap: 0.22em;
+  letter-spacing: -0.04em;
+}
+.lab-brand b,
+.lab-brand span {
+  height: 1.08em;
+  width: 0.3em;
+  transform: rotate(22deg);
+  border-radius: 1em;
+  background: var(--sea);
+}
+.lab-brand span {
+  margin-right: 0.46em;
+  position: relative;
+}
+.lab-brand b {
+  height: 0.76em;
+  background: #ba9bff;
+  margin-right: -0.11em;
+}
+.lab-brand span:after {
+  content: "";
+  position: absolute;
+  left: 122%;
+  top: 0;
+  width: 0.3em;
+  height: 0.3em;
+  border-radius: 50%;
+  background: #ffbc83;
+}
+.lab-brand i,
+.green,
+.stripe b,
+.mode strong {
+  color: var(--sea);
+  font-style: normal;
+}
+.stripe {
+  margin: 24px 0;
+  color: #c1c5df;
+  font-size: 18px;
+}
+.stripe b {
+  font-weight: 600;
+}
+.stripe span:first-of-type {
+  margin: 0 8px;
+  opacity: 0.5;
+}
+.mode {
+  padding: 4px;
+  gap: 0;
+  border-radius: 14px;
+  border: 1px solid #393951;
+  background: #141725;
+}
+.mode button {
+  background: transparent;
+  padding: 9px 22px;
+  font-size: 16px;
+  color: #bcc0d8;
+  border-radius: 10px;
+}
+.mode button:disabled {
+  background: #393861;
+  color: #fff;
+  cursor: default;
+}
+.mode strong {
+  padding: 3px 20px;
+  font-size: 24px;
+}
+.lab-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(285px, 25vw, 365px);
+  grid-template-areas: "tv pad" "host pad";
+  gap: 18px 26px;
+  align-items: stretch;
+}
+.board {
+  grid-area: tv;
+}
+.person {
+  grid-area: pad;
+}
+.commands {
+  grid-area: host;
+}
+.person .jr-mem-player {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1.05rem;
+  padding: 1.45rem;
+  border: 1px solid #434167;
+  border-radius: 25px;
+}
+.person .jr-mem-top {
+  margin-bottom: auto;
+}
+.person .jr-mem-player .jr-mem-icon {
+  font-size: min(4cqw, 14px);
+}
+.person .jr-mem-pad {
+  margin-top: auto;
+}
+.person .jr-mem-player .jr-mem-pad button {
+  min-height: 87px;
+}
+.commands .jr-mem-host {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 1.2em;
+  gap: 10px 14px;
+}
+.commands .jr-mem-top {
+  display: none;
+}
+.commands .jr-mem-host p {
+  margin-right: auto;
+  max-width: 100%;
+  font-size: 15px;
+  flex: 1 1 190px;
+}
+.commands .jr-mem-host button {
+  width: auto;
+  padding-inline: 1.2em;
+  min-height: 51px;
+}
+.commands .jr-mem-list {
+  flex: 1 0 145px;
+}
+.commands .jr-mem-list > div {
+  border: 0;
+  gap: 8px;
+  justify-content: start;
+}
+.commands .jr-mem-list b {
+  display: none;
+}
+footer {
+  padding: 18px 3px;
+  color: #b9c1db;
+  font-size: 14px;
+}
+footer span:last-of-type {
+  color: #939bb8;
+}
+dialog {
+  background: #171a2c;
+  max-width: min(94vw, 560px);
+  padding: 24px;
+  border: 1px solid #444769;
+  border-radius: 24px;
+  color: white;
+}
+dialog::backdrop {
+  background: #070812c9;
+  backdrop-filter: blur(7px);
+}
+dialog h2 {
+  margin: 0 0 18px;
+}
+.yes,
+.last button {
+  background: var(--sea);
+  color: #082d2b;
+}
+dialog > .yes {
+  width: 100%;
+  margin-top: 16px;
+}
+.last {
+  background: radial-gradient(ellipse at bottom, #373897, #171934);
+  text-align: center;
+  padding: 6vh 3vw 10vh;
+  border-radius: 30px;
+}
+.last h1 {
+  font-size: clamp(42px, 8vw, 95px);
+  margin: 0;
+}
+.last p {
+  font-size: 22px;
+  margin-top: 0;
+}
+.award {
+  font-size: 90px;
+  color: #ffdb8a;
+  animation: jr-pop 0.65s ease-out;
+}
+@media (max-width: 900px) {
+  main {
+    padding: 0 3% 12px;
+  }
+  .lab-grid {
+    gap: 12px;
+    grid-template-columns: minmax(0, 1fr) 32%;
+  }
+  .person .jr-mem-player {
+    padding: 0.86em;
+    gap: 10px;
+  }
+  .person .jr-mem-player .jr-mem-pad button {
+    min-height: 48px;
+  }
+  .commands .jr-mem-host {
+    font-size: 14px;
+  }
+}
+@media (max-width: 740px) {
+  main {
+    max-width: 550px;
+  }
+  .lab-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "tv" "pad" "host";
+    gap: 10px;
+  }
+  header {
+    height: 58px;
+  }
+  .lab-brand {
+    font-size: 21px;
+  }
+  .lab-menu {
+    gap: 6px;
+  }
+  .quiet {
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+  .stripe {
+    font-size: 14px;
+    margin: 12px 0;
+    gap: 6px;
+  }
+  .stripe span:first-of-type {
+    margin: 0 3px;
+  }
+  .stripe span:nth-of-type(2) {
+    font-size: 12px;
+  }
+  .stripe b {
+    display: block;
+  }
+  .stripe span:first-of-type {
+    display: none;
+  }
+  .mode button {
+    font-size: 14px;
+    padding: 7px 12px;
+  }
+  .mode strong {
+    font-size: 19px;
+  }
+  .person .jr-mem-player {
+    display: grid;
+    gap: 9px;
+    text-align: center;
+    padding: 0.88em;
+    font-size: 14px;
+    border-radius: 17px;
+  }
+  .person .jr-mem-player h2 {
+    font-size: 1.38em;
+    margin: 0;
+  }
+  .person .jr-mem-top,
+  .person .jr-mem-player > .jr-mem-icon,
+  .commands .jr-mem-host p:first-of-type {
+    display: none;
+  }
+  .person .jr-mem-player .jr-mem-pad button {
+    padding: 7px;
+    min-height: 60px;
+  }
+  .person .jr-mem-player .jr-mem-pad strong {
+    font-size: 1.95em;
+  }
+  .commands .jr-mem-host {
+    padding: 0.78em;
+    gap: 7px;
+    justify-content: center;
+  }
+  .commands .jr-mem-host button {
+    flex: 1 1 max-content;
+    min-height: 44px;
+    font-size: 15px;
+  }
+  .commands .jr-mem-host p {
+    font-size: 13px;
+    text-align: center;
+  }
+  .commands .jr-mem-list {
+    flex-basis: 100%;
+  }
+  .commands .jr-mem-list > div {
+    padding: 0;
+    justify-content: center;
+  }
+  .jr-mem-screen {
+    border-radius: 15px;
+  }
+  footer {
+    font-size: 12px;
+    line-height: 1.45;
+    padding: 12px 1px;
+  }
+}

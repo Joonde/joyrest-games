@@ -1,11 +1,14 @@
 const es = require("esbuild"),
   fs = require("fs");
 (async () => {
+  const portable = process.env.MOTION_PORTABLE === "1";
   for (const game of ["memory", "freeze"]) {
     const output = await es.build({
       bundle: true,
       entryPoints: [game === "memory" ? "test-motion/lab.tsx" : "test-motion/freeze.tsx"],
-      loader: { ".webp": "dataurl" },
+      loader: { ".webp": portable ? "dataurl" : "file" },
+      assetNames: "[name]",
+      publicPath: "/motion",
       write: false,
       outdir: "portable",
       jsx: "automatic",
@@ -23,6 +26,10 @@ const es = require("esbuild"),
         },
       ],
     });
+    for (const file of output.outputFiles) {
+      if (file.path.endsWith(".webp"))
+        fs.writeFileSync("test-motion/web/" + require("node:path").basename(file.path), file.contents);
+    }
     const text = (ext) => output.outputFiles.find((a) => a.path.endsWith(ext)).text;
     const fonts = [400, 600]
       .flatMap((n) =>

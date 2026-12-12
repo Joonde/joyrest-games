@@ -31,6 +31,12 @@ const assets = new Map([
   ["/pose.task", "pose.task"],
   ["/vision_bundle.mjs", "vision_bundle.mjs"],
 ]);
+for (const hero of ["neon", "iskra", "joy"]) {
+  for (const motion of [0, 1, 2]) {
+    const file = hero + "-" + motion + ".webp";
+    assets.set("/" + file, file);
+  }
+}
 for (const name of ["vision_wasm_internal", "vision_wasm_module_internal"]) {
   for (const ext of ["js", "wasm"]) {
     const file = "wasm/" + name + "." + ext;
@@ -40,6 +46,7 @@ for (const name of ["vision_wasm_internal", "vision_wasm_module_internal"]) {
 for (const name of ["DIJKSTRA-LICENSE", "FONT-LICENSE", "MP-LICENSE", "MP-NOTICE", "QRCODE-LICENSE"])
   assets.set("/" + name + ".txt", name + ".txt");
 const types: Record<string, string> = {
+  webp: "image/webp",
   html: "text/html; charset=utf-8",
   js: "text/javascript",
   mjs: "text/javascript",
@@ -66,7 +73,7 @@ export function registerMotionLab(app: FastifyInstance, dir: string) {
       if (req.headers.host !== host || !existsSync(path)) return reply.code(404).send();
       return reply
         .headers({
-          "Cache-Control": "no-store",
+          "Cache-Control": file.endsWith(".webp") ? "private, max-age=900" : "no-store",
           "Content-Security-Policy": csp,
           "Referrer-Policy": "no-referrer",
           "Permissions-Policy": "camera=" + (url === "/camera" ? "(self)" : "()") + ", microphone=()",

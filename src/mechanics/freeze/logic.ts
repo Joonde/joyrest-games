@@ -10,7 +10,9 @@ export const clips = [
   { id: "F04", name: "Электро", duration: 35, stops: [6, 14, 20, 25, 31], bpm: 126 },
   { id: "F05", name: "До финала", duration: 40, stops: [5, 12, 17, 23, 29, 36], bpm: 132 },
 ];
-export type Settings = { profile: "sensor" | "tap"; first: number; rounds: number; price: number };
+export const heroes = { iskra: "Искра", joy: "Джой", neon: "Neon" } as const;
+export type Hero = keyof typeof heroes;
+export type Settings = { hero: Hero; profile: "sensor" | "tap"; first: number; rounds: number; price: number };
 export type Mark = "hit" | "moved" | "still" | "lost";
 export type Reply = { profile: Settings["profile"]; marks: Mark[] };
 export type Row = { pid: string; marks: Mark[]; delta: number; hit: number };
@@ -36,6 +38,8 @@ const clamp = (x: unknown, lo: number, hi: number, d: number) =>
 export function parse(raw?: unknown): Settings {
   const x = obj(raw);
   return {
+    // A snapshot from before the selector must still show Neon.
+    hero: x.hero === "joy" || x.hero === "iskra" ? x.hero : "neon",
     profile: x.profile === "tap" ? "tap" : "sensor",
     first: clamp(x.first, 0, clips.length - 1, 0),
     rounds: clamp(x.rounds, 1, clips.length, 1),

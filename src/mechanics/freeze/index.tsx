@@ -8,6 +8,7 @@ import type { EditorProps, HostControlsProps, Mechanic } from "../types";
 import { clock } from "../../data";
 import {
   begin,
+  heroes,
   evaluate,
   finish,
   parse,
@@ -80,6 +81,20 @@ export function Editor({
         >
           {Array.from(new Set([50, 100, 150, 200, 300, 500, 1000, c.price])).map((v) => (
             <option key={v}>{v}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Персонаж
+        <select
+          disabled={!editable}
+          value={c.hero ?? "neon"}
+          onChange={(e) => onChange(parse({ ...c, hero: e.target.value }))}
+        >
+          {Object.entries(heroes).map(([id, title]) => (
+            <option key={id} value={id}>
+              {title}
+            </option>
           ))}
         </select>
       </label>
@@ -248,7 +263,7 @@ export const freeze: Mechanic<Settings, Reply> = {
   ownAward: true,
   ownMusic: true,
   takesAudio: (s) => read(s.state.result)?.phase === "play",
-  create: () => parse(),
+  create: () => parse({ hero: "iskra" }),
   parse,
   mediaIds: () => [],
   Editor,

@@ -2,7 +2,7 @@ import { createRoot } from "react-dom/client";
 import { useRef, useState } from "react";
 import { Screen, Player } from "../src/mechanics/freeze/views";
 import { Host, Editor } from "../src/mechanics/freeze";
-import { accepts, parse, read, type Reply } from "../src/mechanics/freeze/logic";
+import { heroes, accepts, parse, read, type Reply } from "../src/mechanics/freeze/logic";
 import { applyChange, meetsExpect, startState } from "../src/core/session";
 import { previewParticipants } from "../src/mechanics/preview";
 import type { Session, Answer, SessionChange } from "../src/data/types";
@@ -27,7 +27,12 @@ const initial = (): Session => ({
 });
 function App() {
   const [s, setS] = useState<Session>(initial),
-    [c, setC] = useState(parse({ profile: location.hash === "#tap" ? "tap" : "sensor" })),
+    [c, setC] = useState(() =>
+      parse({
+        hero: new URLSearchParams(location.search).get("hero") ?? "iskra",
+        profile: location.hash === "#tap" ? "tap" : "sensor",
+      }),
+    ),
     [answers, setAnswers] = useState<Answer[]>([]),
     [finished, setEnd] = useState(false),
     [calibrated, setCalibrated] = useState(false),
@@ -91,7 +96,22 @@ function App() {
       </header>
       <section className="stripe">
         <div>
-          <b>Личная игра</b>
+          {r ? (
+            <b>{heroes[c.hero]}</b>
+          ) : (
+            <select
+              className="lab-hero"
+              aria-label="Персонаж"
+              value={c.hero}
+              onChange={(e) => setC(parse({ ...c, hero: e.target.value }))}
+            >
+              {Object.entries(heroes).map(([id, title]) => (
+                <option key={id} value={id}>
+                  {title}
+                </option>
+              ))}
+            </select>
+          )}
           <span> / </span>
           <span>
             {c.rounds} {c.rounds === 1 ? "раунд" : c.rounds < 5 ? "раунда" : "раундов"} · до {c.rounds * c.price} баллов

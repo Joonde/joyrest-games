@@ -114,3 +114,31 @@
     display: none;
   }
 }
+
+.freeze-lab .lab-hero {
+  font:
+    600 16px/1.3 Jost,
+    sans-serif;
+  background: #232442;
+  border: 1px solid #525376;
+  color: #76ffcf;
+  padding: 8px 10px;
+  min-height: 42px;
+  border-radius: 12px;
+}
+@media (max-width: 720px) {
+  .freeze-lab .lab-hero {
+    display: block;
+    padding: 4px 8px;
+    min-height: 36px;
+    margin-bottom: 3px;
+  }
+  .freeze-lab .stripe:has(.lab-hero) > div:first-child span:first-of-type {
+    display: none;
+  }
+}
+@media (max-width: 385px) {
+  .freeze-lab .stripe:has(.lab-hero) > div:first-child span {
+    display: none;
+  }
+}

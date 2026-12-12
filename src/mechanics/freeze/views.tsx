@@ -4,6 +4,8 @@ import type { PlayerViewProps, ViewProps } from "../types";
 import { clock } from "../../data";
 import {
   clipFor,
+  clips,
+  heroes,
   elapsed,
   prep,
   grace,
@@ -22,9 +24,21 @@ import { useBeat } from "./sound";
 import move0 from "./neon-0.webp";
 import move1 from "./neon-1.webp";
 import move2 from "./neon-2.webp";
+import iskra0 from "./iskra-0.webp";
+import iskra1 from "./iskra-1.webp";
+import iskra2 from "./iskra-2.webp";
+import joy0 from "./joy-0.webp";
+import joy1 from "./joy-1.webp";
+import joy2 from "./joy-2.webp";
 import "./freeze.css";
 
-const frames = [move0, move1, move2].map((url) => "url(" + url + ")");
+const sheets = {
+  neon: [move0, move1, move2],
+  iskra: [iskra0, iskra1, iskra2],
+  joy: [joy0, joy1, joy2],
+};
+const image = (url: string) => "url(" + url + ")";
+const frames = { neon: sheets.neon.map(image), iskra: sheets.iskra.map(image), joy: sheets.joy.map(image) };
 function countText(n: number) {
   return n + " " + (n < 5 ? "остановки" : "остановок");
 }
@@ -70,13 +84,30 @@ export function Screen({ session: s, content }: ViewProps<Settings>) {
             : stop
               ? time.mode === "react"
                 ? "Остановись"
-                : "Держи телефон неподвижно"
+                : c.profile === "tap"
+                  ? "Не нажимай на кнопку"
+                  : "Держи телефон неподвижно"
               : c.profile === "tap"
                 ? "Нажимай в ритм"
                 : "Двигай рукой в такт";
   const beats = ((time ? time.music : r ? 0 : now * 0.64) * track.bpm) / 60000;
-  const cycle = Math.floor(beats / 4),
-    style = [0, 1, 2, cycle % 2 ? 2 : 1, cycle % 2][(c.first + (r?.number ?? 1) - 1) % 5]!;
+  const hero = c.hero ?? "neon";
+  const trackIndex = (c.first + (r?.number ?? 1) - 1) % clips.length;
+  const cycle = Math.floor(beats / 4);
+  const style = [0, 1, 2, cycle % 2 ? 2 : 1, cycle % 2][trackIndex]!;
+  // Tracks F04 and F05 alternate between two moves in the same round.
+  useEffect(() => {
+    if (trackIndex < 3 || typeof Image === "undefined") return;
+    const pair = trackIndex === 3 ? [1, 2] : [0, 1];
+    const warm = pair.map((i) => {
+      const img = new Image();
+      img.src = sheets[hero][i]!;
+      return img;
+    });
+    return () => {
+      warm.length = 0;
+    };
+  }, [hero, trackIndex]);
   const frame = Math.floor(12 * beats) % 24;
   const progress = time ? Math.min(1, Math.max(0, time.ms / time.duration)) : scored ? 1 : 0;
   const plan = r ? timeline(r) : { stops: track.stops.map((t) => t * 1000), duration: track.duration * 1000 };
@@ -90,8 +121,11 @@ export function Screen({ session: s, content }: ViewProps<Settings>) {
       <div className="ice-stage" />
       <div
         className="ice-hero"
+        data-hero={hero}
+        role="img"
+        aria-label={heroes[hero]}
         style={{
-          backgroundImage: frames[style],
+          backgroundImage: frames[hero][style],
           backgroundPosition: (frame % 6) * 20 + "% " + (Math.floor(frame / 6) * 100) / 3 + "%",
         }}
       />

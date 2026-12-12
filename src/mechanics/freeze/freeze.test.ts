@@ -51,6 +51,18 @@ const good = answer("team1", ["hit", "hit", "hit"]),
   bad = answer("team2", ["hit", "moved", "hit"]),
   lost = answer("team2", ["hit", "lost", "still"]);
 describe("Замри! • ход игры", () => {
+  it("старые игры оставляют Neon, выбор сохраняется при повторе и не влияет на зачёт", () => {
+    expect(parse().hero).toBe("neon");
+    expect(parse({ hero: "toString" }).hero).toBe("neon");
+    for (const hero of ["iskra", "joy", "neon"]) {
+      const config = parse({ hero });
+      const s = applyChange(blank, begin(blank, participants, config), 500);
+      expect(read(s.state.result)?.settings.hero).toBe(hero);
+      const replay = applyChange(s, retryLost(s, [good, lost], 33000), 33000);
+      expect(read(replay.state.result)?.settings.hero).toBe(hero);
+      expect(finish(s, [good, bad]).addScore).toEqual({ team1: 150, team2: 100 });
+    }
+  });
   it("соблюдает лист Стоп и границы фаз", () => {
     expect(clips.map((c) => [c.duration, ...c.stops])).toEqual([
       [24, 5, 12, 19],

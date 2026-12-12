@@ -53,6 +53,16 @@ async function freezeRound(host, tv, users, teams, path) {
   const mode = teams ? "captains" : "solo";
   step("freeze " + mode + " setup");
   await tv.locator(".ice-screen").waitFor();
+  const hero = teams ? "joy" : "iskra";
+  const actor = tv.locator('.ice-hero[data-hero="' + hero + '"]');
+  await actor.waitFor();
+  await actor.evaluate(async (el) => {
+    const img = new Image();
+    img.src = getComputedStyle(el).backgroundImage.slice(5, -2);
+    await img.decode();
+    if (img.naturalWidth !== 2880 || img.naturalHeight !== 2160) throw Error("Character frames");
+  });
+  done("hero " + hero + " on screen");
   await a.locator(".ice-player").waitFor();
   await tv.locator(".ice-music").click();
   if (teams) {
@@ -132,7 +142,7 @@ async function run(browser, playMode, mechanic = "memory") {
   const path = "/api/sessions/" + id;
   const content =
     mechanic === "freeze"
-      ? { rounds: 1, first: 0, profile: teams ? "sensor" : "tap", price: 150 }
+      ? { hero: teams ? "joy" : "iskra", rounds: 1, first: 0, profile: teams ? "sensor" : "tap", price: 150 }
       : { rounds: 3, price: 100, pace: 1300, seconds: 3, profile };
   const title = (mechanic === "freeze" ? "Проверка Замри • " : "Проверка движений • ") + playMode;
   step(playMode + " create");

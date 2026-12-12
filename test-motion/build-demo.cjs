@@ -3,16 +3,18 @@ const es = require("esbuild"),
 (async () => {
   const portable = process.env.MOTION_PORTABLE === "1";
   fs.cpSync("test-motion/duo/art", "test-motion/web/duo", { recursive: true });
-  for (const game of ["memory", "freeze", "duo"]) {
-    if (game === "duo" && portable) continue;
+  for (const game of ["memory", "freeze", "duo", "look"]) {
+    if ((game === "duo" || game === "look") && portable) continue;
     const output = await es.build({
       bundle: true,
       entryPoints: [
-        game === "duo"
-          ? "test-motion/duo/app.tsx"
-          : game === "memory"
-            ? "test-motion/lab.tsx"
-            : "test-motion/freeze.tsx",
+        game === "look"
+          ? "test-motion/duo/look.tsx"
+          : game === "duo"
+            ? "test-motion/duo/app.tsx"
+            : game === "memory"
+              ? "test-motion/lab.tsx"
+              : "test-motion/freeze.tsx",
       ],
       loader: { ".webp": portable ? "dataurl" : "file" },
       assetNames: "[name]",
@@ -66,7 +68,13 @@ const es = require("esbuild"),
     fs.writeFileSync(
       "test-motion/web/" + game + ".html",
       '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>JoyRest • ' +
-        (game === "duo" ? "Игры с Джой и Искрой" : game === "memory" ? "Запомни движение" : "Замри!") +
+        (game === "look"
+          ? "Эмоции и стены"
+          : game === "duo"
+            ? "Игры с Джой и Искрой"
+            : game === "memory"
+              ? "Запомни движение"
+              : "Замри!") +
         "</title><!--" +
         notice +
         "--><style>" +

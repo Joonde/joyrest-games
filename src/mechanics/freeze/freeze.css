@@ -426,3 +426,20 @@
 .ice-dance[data-mode="move"] .ice-caption p {
   font-size: 2.55cqw;
 }
+
+.ice-reaction {
+  position: absolute;
+  width: 37%;
+  aspect-ratio: 1;
+  left: 54%;
+  top: 48%;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  overflow: hidden;
+  background: radial-gradient(#5f4ed6, #312a7e);
+  border: 0.22cqw solid var(--mint);
+  box-shadow: 0 0 3cqw #7670ff85;
+}
+.ice-score:has(.ice-reaction) .ice-stage {
+  display: none;
+}

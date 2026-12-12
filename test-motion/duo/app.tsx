@@ -1,3 +1,4 @@
+import { Reaction } from "../../src/mechanics/freeze/Reaction";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import QR from "qrcode";
@@ -455,7 +456,7 @@ function Round({
             {wall ? "Стена" : "Сцена"} {f.index + 1} / {f.total}
           </b>
         </div>
-        <Board f={f} now={now} pick={me?.mark ?? picked} />
+        <Board f={f} now={now} pick={result ? me?.mark : picked} />
         {screen && <h2 className="center">{result ? f.answer : review ? "Ведущий проверяет ответы" : headline}</h2>}
       </div>
       {!screen && (
@@ -564,18 +565,30 @@ function Round({
           )}
           {result && (
             <>
-              <span className="kicker">
-                {me
-                  ? me.missed
-                    ? "Нет сигнала"
-                    : me.ok
-                      ? "Верно　+" + f.price + " баллов"
-                      : wall
-                        ? "Промах"
-                        : "Не угадали"
-                  : "Итоги раунда"}
-              </span>
-              <h2>{f.answer}</h2>
+              <div className="duo-response">
+                {me && !me.missed && (
+                  <div className="duo-reaction">
+                    <Reaction hero={f.hero} mood={me.ok ? 2 : 3} recover={!me.ok} />
+                  </div>
+                )}
+                <span className="kicker">
+                  {me
+                    ? me.missed
+                      ? "Нет сигнала"
+                      : me.ok
+                        ? "Верно　+" + f.price + " баллов"
+                        : wall
+                          ? "Промах"
+                          : "Не угадали"
+                    : "Итоги раунда"}
+                </span>
+                <h2>{f.answer}</h2>
+                {wall && me && !me.ok && !me.missed && (
+                  <p>
+                    {me.mark !== undefined && me.mark >= 0 ? "Красным показано, что задело стену." : "Поза не выбрана."}
+                  </p>
+                )}
+              </div>
               {me?.text && <p className="sub">Ваш ответ — {me.text}</p>}
               {me?.missed && <p className="sub">Проверить позу не удалось. Повторите стену.</p>}
               {solo ? (

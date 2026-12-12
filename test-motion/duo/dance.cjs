@@ -86,15 +86,19 @@ module.exports = function danceTools(T, gltf, b, home, v, q, tilt, dir, ik, worl
       side = sin(a * 2),
       strong = pow(sin(a), 2),
       bounce = pow(sin(2 * a), 2);
-    const weight = rock * (id === 0 ? 0.066 : id === 5 ? 0.031 : 0.042);
+    // The pelvis leads the shoulders. All offsets return to zero at the cut between bars.
+    const lead = rock + 0.16 * sin(2 * a) * strong;
+    const follow = rock - 0.24 * sin(2 * a) * strong;
+    const roll = sin(4 * a - 0.48) * strong;
+    const weight = lead * (id === 0 ? 0.066 : id === 5 ? 0.031 : 0.042);
     const bend = (id === 3 ? 0.07 : 0.022) * bounce + 0.015 + strong * 0.012;
     const twist = (id === 2 ? 0.37 : id === 4 ? 0.31 : 0.15) * rock;
-    const lean = rock * (id === 1 ? 0.146 : 0.077);
+    const lean = follow * (id === 1 ? 0.146 : 0.077);
     b.Hips.position.copy(home.Hips).add(v(weight, -bend, 0));
-    tilt("Hips", 0.015, -twist * 0.42, 0.067 * rock);
+    tilt("Hips", 0.015 + 0.037 * bounce, -twist * 0.56, 0.118 * lead + 0.029 * side);
     tilt("Spine", 0.055 * bounce, twist * 0.4, -lean * 0.4);
     tilt("Spine1", 0.085 * bounce, twist * 0.76, -lean * 0.7);
-    tilt("Spine2", 0.08 * bounce, twist, -lean);
+    tilt("Spine2", 0.08 * bounce + 0.033 * roll, twist - 0.061 * side, -lean + 0.043 * side);
     const faceYaw = (id === 2 ? 0.24 : 0.084) * rock;
     tilt("Neck", -0.08 * strong + 0.05 * bounce, faceYaw, -0.09 * rock);
     tilt(
@@ -114,6 +118,8 @@ module.exports = function danceTools(T, gltf, b, home, v, q, tilt, dir, ik, worl
         arm = part + "Arm",
         elbow = part + "ForeArm",
         hand = part + "Hand";
+      const shoulder = sign * (0.048 + 0.1 * Math.max(0, sign * follow) + 0.053 * roll) * strong;
+      tilt(part + "Shoulder", 0.04 * roll, twist - 0.092 * side, -lean + 0.036 * side + shoulder);
       const h = Math.max(0, rock * sign),
         off = Math.max(0, -rock * sign);
       const stride = id === 0 ? 0.084 : id === 3 ? 0.016 : 0.029;
@@ -158,12 +164,14 @@ module.exports = function danceTools(T, gltf, b, home, v, q, tilt, dir, ik, worl
           break;
       }
       // Resolve each segment from the shoulder to the wrist. The wrists lag the beat.
-      const lead = Math.min(1, swing * 1.32);
-      const u = start.lerp(up, lead),
+      const reach = Math.min(1, swing * 1.32);
+      const u = start.lerp(up, reach),
         l = rest.lerp(fore, Math.min(1, swing * 1.1));
+      u.y += 0.09 * roll + 0.1 * follow * sign;
+      l.z += 0.11 * roll;
       dir(arm, elbow, u);
       dir(elbow, hand, l);
-      dir(hand, hand + "Middle1", l.clone().add(v(0.09 * side, 0.11 * rock, 0.06)));
+      dir(hand, hand + "Middle1", l.clone().add(v(0.11 * side, 0.14 * follow, 0.06)));
     }
   }
   return motion;

@@ -44,6 +44,7 @@ import iskraD2 from "./iskra-d2.webp";
 import iskraD3 from "./iskra-d3.webp";
 import iskraD4 from "./iskra-d4.webp";
 import iskraD5 from "./iskra-d5.webp";
+import { Reaction } from "./Reaction";
 import "./freeze.css";
 const danceSheets = {
   joy: [joyD0, joyD1, joyD2, joyD3, joyD4, joyD5],
@@ -152,19 +153,31 @@ export function Screen({ session: s, content }: ViewProps<Settings>) {
       <div className="ice-lights" />
       <div className="ice-ring" />
       <div className="ice-stage" />
-      <div
-        className="ice-hero"
-        data-hero={hero}
-        role="img"
-        aria-label={heroes[hero]}
-        style={{
-          backgroundImage: dance && catalogue ? image(catalogue[dance.style]!) : frames[hero][style],
-          backgroundSize: dance ? "800% 600%" : undefined,
-          backgroundPosition: dance
-            ? ((frame % 8) * 100) / 7 + "% " + Math.floor(frame / 8) * 20 + "%"
-            : (frame % 6) * 20 + "% " + (Math.floor(frame / 6) * 100) / 3 + "%",
-        }}
-      />
+      {scored && hero !== "neon" && r.rows.length > 0 ? (
+        <div className="ice-reaction">
+          {r.rows.every((row) => row.delta === c.price) ? (
+            <Reaction hero={hero} mood={2} />
+          ) : r.rows.every((row) => row.delta === 0) ? (
+            <Reaction hero={hero} mood={3} recover />
+          ) : (
+            <Reaction hero={hero} mood={4} />
+          )}
+        </div>
+      ) : (
+        <div
+          className="ice-hero"
+          data-hero={hero}
+          role="img"
+          aria-label={heroes[hero]}
+          style={{
+            backgroundImage: dance && catalogue ? image(catalogue[dance.style]!) : frames[hero][style],
+            backgroundSize: dance ? "800% 600%" : undefined,
+            backgroundPosition: dance
+              ? ((frame % 8) * 100) / 7 + "% " + Math.floor(frame / 8) * 20 + "%"
+              : (frame % 6) * 20 + "% " + (Math.floor(frame / 6) * 100) / 3 + "%",
+          }}
+        />
+      )}
       <div className="ice-info">
         <strong>
           JoyRest <i>Play</i>

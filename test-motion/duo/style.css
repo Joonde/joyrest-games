@@ -568,35 +568,81 @@ select {
   color: var(--a);
 }
 .tunnel {
+  --beam: #6dffee;
   display: grid;
   place-items: center;
   background:
-    repeating-radial-gradient(ellipse at center, transparent 0 34px, #8eaaff20 35px 36px),
-    radial-gradient(#0b2031, #181644 65%, #140e29);
+    repeating-radial-gradient(ellipse at 50% 49%, transparent 0 39px, #a0bcff26 40px 41px),
+    radial-gradient(ellipse at 50% 60%, #4230a5, #16143c 63%, #0e0b26);
+}
+.tunnel.joy {
+  --beam: #ffd083;
+  background:
+    repeating-radial-gradient(ellipse at 50% 49%, transparent 0 39px, #ffa7b720 40px 41px),
+    radial-gradient(ellipse at 50% 60%, #98305f, #35143c 63%, #170e2a);
+}
+.tunnel.win {
+  --beam: #73ffbd;
+}
+.tunnel.miss {
+  --beam: #ff836c;
+}
+.tunnel:after,
+.tunnel:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background: repeating-conic-gradient(
+    from 25deg at 50% 51%,
+    transparent 0deg 24deg,
+    #ebfdff36 24.2deg 24.45deg,
+    transparent 24.7deg 45deg
+  );
+}
+.tunnel:after {
+  top: 81%;
+  background: repeating-linear-gradient(0deg, #fff1 0 1px, transparent 2px 18px);
+  border-top: 1px solid #fff3;
+  transform: perspective(122px) rotateX(49deg) scale(1.6);
 }
 .wall {
-  display: grid;
-  place-items: center;
   position: absolute;
   width: min(94%, 84svh);
   aspect-ratio: 820/610;
-  border-radius: 19px;
-  border: 2px solid #99fcf6;
+  border-radius: 4.2% / 5.6%;
+  border: 2px solid var(--beam);
   box-shadow:
-    0 0 32px #65ffe24d,
-    0 12px 0 #4d59ab;
+    0 5px 0 #453b89,
+    0 8px 0 var(--beam),
+    0 0 26px color-mix(in srgb, var(--beam) 42%, transparent);
   overflow: hidden;
   transform: scale(calc(0.7 + var(--p) * 0.3));
-  background: #0d1029;
+  background: radial-gradient(ellipse at 50% 100%, #253769, #100c2b 59%);
 }
 .wall canvas {
   position: absolute;
   width: 100%;
   height: 100%;
+  inset: 0;
 }
-.wall .figure {
-  position: absolute;
-  height: 98.36%;
+.duo-reaction {
+  float: right;
+  width: clamp(94px, 12vw, 165px);
+  overflow: hidden;
+  border-radius: 50%;
+  border: 2px solid var(--a);
+  background: radial-gradient(#724bc0, #302055);
+  margin: 0 0 9px 10px;
+}
+.duo-response {
+  display: flow-root;
+}
+.duo-response p {
+  font-size: 17px;
+  margin: 6px 0;
+  color: var(--muted);
 }
 .poses {
   grid-template-columns: repeat(3, minmax(0, 1fr));

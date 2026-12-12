@@ -1,0 +1,462 @@
+.look {
+  width: min(1060px, 92vw);
+  margin: auto;
+  padding-bottom: 24px;
+}
+.look nav,
+.choose,
+.look-states,
+.mood-list {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.look button,
+.look nav a,
+.pick-wall select {
+  padding: 10px 19px;
+  border: 1px solid #ffffff27;
+  background: #ffffff09;
+  color: #ece9ff;
+  border-radius: 16px;
+  min-height: 44px;
+}
+.look button:hover,
+.look nav a:hover {
+  border-color: var(--a);
+}
+.look [aria-pressed="true"],
+.look a[aria-current="true"] {
+  background: var(--a);
+  color: #12223c;
+  border-color: transparent;
+}
+.look-heading,
+.saying,
+.look-caption,
+.look footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.look-heading {
+  margin: 26px 0 20px;
+}
+.look-heading small,
+.look-caption {
+  font-size: 14px;
+  letter-spacing: 0.13em;
+  color: var(--a);
+  font-weight: 600;
+}
+.look h1 {
+  font-size: clamp(35px, 4vw, 48px);
+  margin: 3px 0;
+  letter-spacing: -0.04em;
+}
+.portrait-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.portrait-pair article {
+  position: relative;
+}
+.portrait {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #ffffff33;
+  border-radius: 32px;
+  isolation: isolate;
+  display: grid;
+  place-items: end center;
+  --tint: #ffb36b;
+  --outer: #762c56;
+  --in: #f49062;
+  background: radial-gradient(ellipse at 48% 64%, var(--in), var(--outer) 76%, #24112e 140%);
+}
+.portrait.iskra {
+  --tint: #7cfef4;
+  --in: #5b9ef3;
+  --outer: #363482;
+}
+.portrait:before,
+.portrait:after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  top: 58%;
+  width: 81%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid #fff3;
+  transform: translate(-50%, -50%);
+  box-shadow:
+    0 0 0 32px #fffeff0b,
+    0 0 0 64px #fffeff09;
+}
+.portrait:after {
+  width: 63%;
+  border: 1px dashed #fff6;
+  box-shadow: none;
+}
+.portrait i {
+  position: absolute;
+  background: var(--tint);
+  left: 12%;
+  top: 28%;
+  width: 7%;
+  aspect-ratio: 1;
+  clip-path: polygon(0 50%, 40% 40%, 50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%);
+}
+.portrait i:nth-child(2) {
+  left: 86%;
+  top: 13%;
+  width: 4%;
+  background: white;
+}
+.portrait i:nth-child(3) {
+  left: 82%;
+  top: 66%;
+  width: 9%;
+}
+.portrait .jr-reaction {
+  position: relative;
+  filter: drop-shadow(0 12px 12px #29164033);
+}
+.portrait-pair .jr-reaction {
+  max-width: 380px;
+}
+.portrait-pair article > b {
+  position: absolute;
+  left: 5%;
+  bottom: 6%;
+  padding: 5px 16px;
+  border: 1px solid #fff3;
+  background: #17112bb3;
+  border-radius: 27px;
+  font-size: 21px;
+}
+.saying {
+  justify-content: center;
+  gap: 18px;
+  margin: 17px 0;
+  font-size: 24px;
+  line-height: 1.15;
+}
+.saying span {
+  color: #d5c9e6;
+  font-size: 19px;
+  border-left: 1px solid #fff4;
+  padding-left: 18px;
+}
+.mood-list,
+.look-states {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.mood-list button {
+  flex: auto;
+}
+.look footer {
+  font-size: 16px;
+  color: #c2b9d8;
+  border-top: 1px solid #fff2;
+  padding: 18px 0;
+  margin-top: 24px;
+}
+.look footer a {
+  color: var(--a);
+}
+.all-moods {
+  margin: 24px auto 0;
+}
+.all-moods summary {
+  cursor: pointer;
+  color: var(--a);
+  font-weight: 600;
+}
+.mood-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  text-align: center;
+  padding: 20px 0 0;
+}
+.mood-grid b {
+  font-size: clamp(14px, 1.63vw, 18px);
+}
+.mood-grid .portrait {
+  border-radius: 18px;
+  margin-top: 12px;
+}
+.pick-wall {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 22px;
+}
+.pick-wall select {
+  flex: auto;
+  text-align: center;
+  min-width: 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pick-wall option {
+  background: #17152d;
+}
+.look-game {
+  display: grid;
+  grid-template-columns: 1.38fr 1fr;
+  gap: 22px;
+  align-items: stretch;
+}
+.look-scene,
+.controller {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #ffffff27;
+  background: #121022;
+  border-radius: 29px;
+}
+.look-caption {
+  letter-spacing: 0.01em;
+  font-size: 18px;
+  margin-bottom: 12px;
+  gap: 9px;
+}
+.look-caption b {
+  color: #fff;
+}
+.look-stage,
+.mini-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  aspect-ratio: 1.21;
+  isolation: isolate;
+}
+.look-game .wall {
+  width: 92%;
+}
+.look-scene h2 {
+  text-align: center;
+  font-size: 26px;
+  line-height: 1.12;
+  margin: 18px 0 4px;
+  letter-spacing: -0.02em;
+}
+.controller {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin: 18px 0 0;
+}
+.options button {
+  padding: 16px 0;
+  background: #262149;
+  color: var(--a);
+  font-size: 26px;
+  min-width: 0;
+}
+.options .figure {
+  width: 100%;
+}
+.controller p {
+  font-size: 17px;
+  color: #e3defb;
+  text-align: center;
+  margin: 15px 0 18px;
+}
+.look-states button {
+  font-size: 16px;
+  flex: auto;
+  padding: 10px 5px;
+}
+.personal {
+  position: relative;
+}
+.mini-face {
+  position: absolute;
+  width: 34%;
+  border-radius: 50%;
+  background: #463784;
+  bottom: 19%;
+  right: -2%;
+  border: 3px solid #ffd798;
+  overflow: hidden;
+}
+.mini-stage {
+  margin: auto;
+  max-width: 315px;
+  aspect-ratio: 1.23;
+}
+@media (max-width: 800px) {
+  .look-heading {
+    margin: 16px 0;
+    gap: 10px;
+  }
+  .look-heading small {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+  }
+  .look h1 {
+    font-size: clamp(23px, 6.6vw, 35px);
+  }
+  .look button,
+  .look nav a {
+    padding: 8px 11px;
+    font-size: 15px;
+    border-radius: 13px;
+  }
+  .look .again {
+    padding: 7px 10px;
+    white-space: nowrap;
+  }
+  .look nav,
+  .choose {
+    gap: 4px;
+  }
+  .portrait-pair {
+    gap: 8px;
+  }
+  .portrait {
+    border-radius: 20px;
+  }
+  .portrait-pair article > b {
+    font-size: 14px;
+    padding: 3px 9px;
+  }
+  .saying {
+    font-size: 22px;
+    gap: 12px;
+  }
+  .saying span {
+    font-size: 16px;
+    padding-left: 12px;
+  }
+  .look footer {
+    font-size: 14px;
+  }
+  .look-game {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .look-scene,
+  .controller {
+    padding: 12px;
+    border-radius: 18px;
+  }
+  .look-stage {
+    aspect-ratio: 1.35;
+    max-height: 37svh;
+    margin: auto;
+  }
+  .look-scene h2 {
+    font-size: 20px;
+    margin-top: 10px;
+  }
+  .look-caption {
+    font-size: 15px;
+    margin-bottom: 8px;
+  }
+  .pick-wall {
+    gap: 5px;
+    margin: 12px 0;
+  }
+  .pick-wall select {
+    border-radius: 12px;
+    font-size: 16px;
+    padding: 6px;
+  }
+  .options {
+    margin: 0;
+  }
+  .options .figure {
+    max-height: 16svh;
+    margin: auto;
+    width: auto;
+  }
+  .options button {
+    padding: 5px 0;
+    font-size: 18px;
+  }
+  .controller p {
+    font-size: 15px;
+    margin: 9px 0 13px;
+  }
+  .mini-stage {
+    max-width: 220px;
+  }
+  .mini-face {
+    width: min(32%, 112px);
+    bottom: 24%;
+    right: 0;
+  }
+  .personal {
+    max-width: 380px;
+    width: 100%;
+    margin: auto;
+  }
+  .mood-grid {
+    grid-template-columns: 1fr;
+  }
+  .mood-grid article {
+    display: grid;
+    gap: 5px;
+    grid-template-columns: 1fr 1fr;
+  }
+  .mood-grid b {
+    grid-column: span 2;
+    font-size: 18px;
+  }
+  .mood-grid .portrait {
+    margin-top: 5px;
+  }
+}
+@media (max-width: 365px) {
+  .look .brand {
+    font-size: 16px;
+  }
+  .look nav a,
+  .look button {
+    padding: 6px 8px;
+    font-size: 14px;
+  }
+  .look .again {
+    padding: 5px;
+  }
+  .look footer {
+    font-size: 12px;
+  }
+}
+
+@media (min-width: 801px) and (max-height: 900px) {
+  .look header {
+    height: 62px;
+  }
+  .look-heading {
+    margin: 15px 0;
+  }
+  .look h1 {
+    font-size: 38px;
+  }
+  .pick-wall {
+    margin: 10px 0 16px;
+  }
+  .look-stage {
+    max-height: 48vh;
+    margin: auto;
+  }
+  .look-scene h2 {
+    margin-top: 11px;
+  }
+}

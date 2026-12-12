@@ -28,6 +28,7 @@ const assets = new Map([
   ["/memory", "memory.html"],
   ["/freeze", "freeze.html"],
   ["/wall", "duo.html"],
+  ["/look", "look.html"],
   ["/mime", "duo.html"],
   ["/camera", "index.html"],
   ["/qr.js", "qr.js"],
@@ -40,7 +41,7 @@ for (const hero of ["joy", "iskra"])
     assets.set("/duo/" + name, "duo/" + name);
   }
 for (const hero of ["neon", "iskra", "joy"]) {
-  for (const motion of [0, 1, 2, ...(hero === "neon" ? [] : ["d0", "d1", "d2", "d3", "d4", "d5"])]) {
+  for (const motion of [0, 1, 2, ...(hero === "neon" ? [] : ["d0", "d1", "d2", "d3", "d4", "d5", "moods"])]) {
     const file = hero + "-" + motion + ".webp";
     assets.set("/" + file, file);
   }

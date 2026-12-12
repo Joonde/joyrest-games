@@ -1,3 +1,4 @@
+import { plate } from "./plate";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import type { Hero, Frame } from "./types";
@@ -38,80 +39,59 @@ export function Poster({ hero, wall }: { hero: Hero; wall: boolean }) {
     </div>
   );
 }
-function Wall({ f, progress, pick }: { f: Frame; progress: number; pick?: number }) {
+export function Wall({
+  hero,
+  target,
+  progress,
+  choice,
+  example = false,
+}: {
+  hero: Hero;
+  target: number;
+  progress: number;
+  choice?: number;
+  example?: boolean;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [failed, fail] = useState(false);
-  const url = poses(f.hero),
-    n = f.target!;
+  const url = poses(hero);
   useEffect(() => {
     const im = new Image();
     let stopped = false;
     fail(false);
     im.onload = () => {
-      if (stopped || !ref.current) return;
-      const c = ref.current,
-        ctx = c.getContext("2d")!,
-        w = c.width,
-        h = c.height;
-      const g = ctx.createLinearGradient(0, 0, w, h);
-      g.addColorStop(0, "#245b81");
-      g.addColorStop(0.4, "#264998");
-      g.addColorStop(1, "#412688");
-      ctx.clearRect(0, 0, w, h);
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = "#a5ceff31";
-      ctx.lineWidth = 2;
-      for (let i = 0; i < Math.max(w, h); i += 60) {
-        ctx.beginPath();
-        ctx.moveTo(i, 0);
-        ctx.lineTo(i, h);
-        ctx.moveTo(0, i);
-        ctx.lineTo(w, i);
-        ctx.stroke();
+      if (!stopped && ref.current) {
+        plate(ref.current, im, hero, target, choice, example);
+        ref.current.dataset.pose = String(target);
       }
-      const shape = (d: number, col?: string) => {
-        const copy = document.createElement("canvas");
-        copy.width = w;
-        copy.height = h;
-        const a = copy.getContext("2d")!;
-        for (let i = 0; i < 24; i++) {
-          const t = (i * Math.PI) / 12;
-          a.drawImage(
-            im,
-            (n % 5) * 436,
-            Math.floor(n / 5) * 488,
-            436,
-            488,
-            Math.round(142 + d * Math.cos(t)),
-            Math.round(5 + d * Math.sin(t)),
-            536,
-            600,
-          );
-        }
-        if (col) {
-          a.globalCompositeOperation = "source-in";
-          a.fillStyle = col;
-          a.fillRect(0, 0, w, h);
-        }
-        ctx.globalCompositeOperation = col ? "source-over" : "destination-out";
-        ctx.drawImage(copy, 0, 0);
-        ctx.globalCompositeOperation = "source-over";
-      };
-      shape(18, "#8afbde");
-      shape(11);
     };
-    im.onerror = () => fail(true);
+    im.onerror = () => {
+      if (!stopped) fail(true);
+    };
     im.src = url;
     return () => {
       stopped = true;
     };
-  }, [url, n]);
+  }, [url, hero, target, choice, example]);
+  const state =
+    example && choice !== undefined ? "example" : choice === undefined ? "wait" : choice === target ? "win" : "miss";
   return (
-    <div className="tunnel">
+    <div className={"tunnel " + hero + " " + state}>
       <div className="wall" style={{ "--p": progress } as CSSProperties}>
-        <canvas ref={ref} width={820} height={610} aria-label="Вырез в стене" />
-        {progress === 1 && pick !== undefined && pick >= 0 && <Figure n={pick} hero={f.hero} />}
+        <canvas
+          ref={ref}
+          width={820}
+          height={610}
+          aria-label={
+            state === "example"
+              ? "Верная поза"
+              : state === "miss"
+                ? "Красным выделены части позы за пределами выреза"
+                : state === "win"
+                  ? "Поза совпала с вырезом"
+                  : "Вырез в стене"
+          }
+        />
       </div>
       {failed && <span className="problem">Вырез не загрузился. Повторите стену.</span>}
     </div>
@@ -163,7 +143,25 @@ export function Board({ f, now, pick }: { f: Frame; now: number; pick?: number }
     live = f.phase === "play";
   return (
     <section className={"board " + (live ? "" : "hold")}>
-      {wall ? <Wall f={f} progress={p} pick={pick} /> : <Movie f={f} time={live ? t : Math.min(d, t)} />}
+      {wall ? (
+        <Wall
+          hero={f.hero}
+          target={f.target!}
+          progress={p}
+          example={f.role === "screen" || f.role === "host"}
+          choice={
+            f.phase === "result"
+              ? f.role === "screen" || f.role === "host"
+                ? f.target
+                : pick !== undefined && pick >= 0
+                  ? pick
+                  : undefined
+              : undefined
+          }
+        />
+      ) : (
+        <Movie f={f} time={live ? t : Math.min(d, t)} />
+      )}
       {live && t < 0 && (
         <div className="prepare">
           <b>{Math.ceil(-t / 1000)}</b>

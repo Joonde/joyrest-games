@@ -5,28 +5,7 @@ import type { Frame, Mode, Phase, Game, Hero, Role } from "../../test-motion/duo
 
 const domain = "test.games.joy-rest.ru";
 const token = () => randomBytes(20).toString("base64url");
-const wallNames = [
-  "Буква Т",
-  "Победа",
-  "Ворота",
-  "Низкая буква V",
-  "Маяк справа",
-  "Маяк слева",
-  "Вверх",
-  "Низкие ворота",
-  "Угол справа",
-  "Угол слева",
-  "Стрелка вправо",
-  "Стрелка влево",
-  "Диагональ вправо",
-  "Диагональ влево",
-  "Широкая звезда",
-  "Семафор вправо",
-  "Семафор влево",
-  "Вилка вправо",
-  "Вилка влево",
-  "Низкая звезда",
-];
+import { wallNames, wallTime } from "../../test-motion/duo/walls";
 const mime = [
   ["fd99a8", "Профессия", "Пекарь", "Булочник", "Пекарня", "Печёт хлеб", "Пекарша", "Месить тесто"],
   ["38c17d", "Профессия", "Дирижёр", "Руководитель оркестра", "Дирижировать", "Дирижёр оркестра"],
@@ -116,7 +95,7 @@ const add = (r: Room, name: string) => {
 };
 const sent = (p: Player) => p.text !== undefined || p.mark !== undefined;
 const item = (r: Room) => r.deck[r.index]!;
-const duration = (r: Room) => (r.game === "mime" ? r.seconds : item(r) < 8 ? 5 : item(r) < 15 ? 4 : 3);
+const duration = (r: Room) => (r.game === "mime" ? r.seconds : wallTime(item(r)));
 function begin(r: Room, now: number) {
   const n = item(r);
   for (const p of r.players) {

@@ -1,4 +1,4 @@
-// Rebuild the transparent sprite sheets from the two rigged GLBs. node render.cjs <models> [sample]
+// Rebuild the transparent sprite sheets from the two rigged GLBs. node render.cjs <models> [sample|dance|head|moods]
 const { chromium } = require("playwright"),
   fs = require("node:fs"),
   path = require("node:path");
@@ -11,12 +11,15 @@ async function make() {
   try {
     for (const hero of ["Joy", "Iskra"]) {
       const page = await browser.newPage();
+      const moods = process.argv[3] === "moods";
       const dance = process.argv[3] === "dance" || process.argv[3] === "head";
-      await page.addScriptTag({ content: "window.makeDance=" + require("./dance.cjs").toString() });
+      await page.addScriptTag({
+        content: "window.makeDance=" + (moods ? require("./reactions.cjs") : require("./dance.cjs")).toString(),
+      });
       for (const mod of ["three/build/three.min.js", "three/examples/js/loaders/GLTFLoader.js"])
         await page.addScriptTag({ path: require.resolve(mod) });
       await page.evaluate(
-        async (data) => {
+        async ([data, isMoods]) => {
           const T = THREE;
           const gltf = await new Promise((ok, no) =>
             new T.GLTFLoader().parse(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)).buffer, "", ok, no),
@@ -373,6 +376,32 @@ async function make() {
               dir(h, h + "Middle1", lower);
             }
           }
+          if (isMoods) {
+            const run = window.makeDance(T, gltf, b, home, v, q, tilt, dir, ik, world, joy);
+            window.shoot = () => {
+              const w = 384,
+                cols = 9,
+                rows = 5;
+              const can = document.createElement("canvas");
+              can.width = w * cols;
+              can.height = w * rows;
+              const ctx = can.getContext("2d");
+              ren.setSize(w * 1.5, w * 1.5);
+              const half = joy ? 0.143 : 0.206;
+              Object.assign(cam, { top: half, bottom: -half, left: -half, right: half });
+              cam.updateProjectionMatrix();
+              for (let i = 0; i < cols * rows; i++) {
+                const id = Math.floor(i / cols);
+                run(id, (i % cols) / 8);
+                const center = world("Head");
+                cam.position.set(center.x * 0.77, center.y + (joy ? 0.021 : 0.033), 3);
+                ren.render(s, cam);
+                ctx.drawImage(ren.domElement, (i % cols) * w, Math.floor(i / cols) * w, w, w);
+              }
+              return can.toDataURL("image/webp", 0.963).split(",")[1];
+            };
+            return;
+          }
           window.animateSheet = (id, head) => {
             const run = window.makeDance(T, gltf, b, home, v, q, tilt, dir, ik, world, joy);
             const w = head ? 286 : 432,
@@ -441,9 +470,15 @@ async function make() {
             return canvas.toDataURL("image/webp", wall ? 0.95 : 0.9).split(",")[1];
           };
         },
-        fs.readFileSync(path.join(process.argv[2], "JoyRest-" + hero + "-Game.glb")).toString("base64"),
+        [fs.readFileSync(path.join(process.argv[2], "JoyRest-" + hero + "-Game.glb")).toString("base64"), moods],
       );
-      if (dance) {
+      if (moods) {
+        const encoded = await page.evaluate(() => window.shoot());
+        fs.writeFileSync(
+          path.resolve(__dirname, "../../src/mechanics/freeze", hero.toLowerCase() + "-moods.webp"),
+          Buffer.from(encoded, "base64"),
+        );
+      } else if (dance) {
         page.on("console", (m) => {
           if (m.type() === "error") console.error(m.text().slice(-1100));
         });
@@ -451,7 +486,7 @@ async function make() {
         for (let i = 0; i < (head ? 1 : 6); i++) {
           const out = hero.toLowerCase() + "-d" + i + ".webp";
           const dest = head ? out : path.resolve(__dirname, "../../src/mechanics/freeze", out);
-          if (!head && fs.existsSync(dest)) continue;
+          if (!head && fs.existsSync(dest) && !process.argv.includes("--replace")) continue;
           const encoded = await page.evaluate(([i, h]) => window.animateSheet(i, h), [i, head]);
           fs.writeFileSync(dest, Buffer.from(encoded, "base64"));
           console.log(hero, i, encoded.length);

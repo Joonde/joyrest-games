@@ -1,0 +1,116 @@
+.freeze-lab .lab-menu a {
+  text-decoration: none;
+  border-radius: 12px;
+}
+.freeze-lab .ice-player {
+  height: 100%;
+  gap: 22px;
+}
+.freeze-lab .ice-player h2 {
+  font-size: clamp(23px, 2.4vw, 36px);
+}
+.freeze-lab .ice-player .ice-line {
+  margin-bottom: auto;
+}
+.freeze-lab .ice-player button:last-of-type {
+  margin-top: auto;
+}
+.freeze-lab .ice-host {
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: flex-end;
+}
+.freeze-lab .ice-host .ice-line {
+  margin-right: auto;
+}
+.freeze-lab .ice-host p {
+  margin-right: auto;
+  flex: 1 1 270px;
+}
+.freeze-lab .ice-log {
+  max-height: 160px;
+}
+.freeze-lab .ice-log small {
+  display: block;
+}
+.freeze-lab .ice-editor {
+  background: none;
+  text-align: left;
+  border: none;
+  padding: 14px 0;
+}
+.freeze-lab .ice-music {
+  font-size: max(12px, 1.9cqw);
+}
+.freeze-lab .lab-grid {
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 25vw, 365px);
+}
+.freeze-lab .ice-editor label {
+  gap: 4px;
+}
+.freeze-lab .last {
+  padding: 8vh 2vw;
+}
+@media (max-width: 900px) {
+  .freeze-lab .lab-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .freeze-lab .ice-player {
+    gap: 10px;
+    padding: 14px 20px;
+    min-height: 216px;
+  }
+  .freeze-lab .ice-host {
+    padding: 13px;
+    gap: 10px;
+  }
+  .freeze-lab .ice-host button {
+    flex-grow: 1;
+  }
+  .freeze-lab .ice-host p {
+    font-size: 14px;
+  }
+  .freeze-lab .ice-line {
+    font-size: 14px;
+  }
+  .freeze-lab .ice-host > .ice-line {
+    width: 100%;
+  }
+  .freeze-lab .ice-meter {
+    height: 33px;
+  }
+  .freeze-lab .ice-caption .ice-music {
+    padding: 7px 12px;
+  }
+  .freeze-lab .mode button {
+    padding: 8px 11px;
+  }
+  .freeze-lab .stripe {
+    margin: 11px 0;
+    font-size: 13px;
+  }
+  .freeze-lab .lab-menu {
+    gap: 6px;
+  }
+  .freeze-lab .lab-brand {
+    font-size: 18px;
+  }
+  .freeze-lab .quiet {
+    font-size: 12px;
+    padding: 10px;
+  }
+  .freeze-lab .ice-player .ice-tap {
+    min-height: 55px;
+  }
+}
+@media (max-width: 385px) {
+  .freeze-lab header a {
+    display: none;
+  }
+  .freeze-lab .stripe > div:first-child b,
+  .freeze-lab .stripe > div:first-child span:first-of-type {
+    display: none;
+  }
+}

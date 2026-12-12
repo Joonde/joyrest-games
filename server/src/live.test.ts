@@ -1,3 +1,4 @@
+import * as freeze from "../../src/mechanics/freeze/logic";
 import * as memory from "../../src/mechanics/memory/logic";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -224,6 +225,47 @@ describe.skipIf(!url)("игра в реальном времени на PostgreS
     expect((await apply(score)).statusCode).toBe(409);
     expect((await load()).leaderboard[guest.uid].score).toBe(100);
     const undo = memory.pause(await load());
+    expect((await apply(undo)).statusCode).toBe(200);
+    expect((await apply(undo)).statusCode).toBe(409);
+    expect((await load()).leaderboard[guest.uid].score).toBe(0);
+  });
+
+  it("Замри! проверяет время и профиль, повторяет пропущенный стоп, начисляет и снимает очки один раз", async () => {
+    const guest = await device();
+    const base = "/api/sessions/freeze1";
+    const content = freeze.parse();
+    const created = await call("POST", "/api/sessions", host, {
+      id: "freeze1", gameId: null, gameTitle: "Замри!", playMode: "solo", screenMode: "laptop",
+      themeId: "joyrest", mechanic: "freeze", gameSnapshot: { title: "Замри!", content },
+    });
+    expect(created.statusCode, created.body).toBe(200);
+    await call("POST", base + "/participants/" + guest.uid + "/join", guest.cookie, { name: "Лена", teamId: null });
+    await call("POST", base + "/phase", host, { phase: "playing" });
+    const load = async () => (await call("GET", base, host)).json();
+    const apply = (change: object) => call("POST", base + "/apply", host, change);
+    const show = freeze.begin(await load(), [{ id: guest.uid, captainUid: guest.uid, name: "Лена", kind: "player", teamId: null, joinedAt: clock }], content);
+    expect((await apply(show)).statusCode).toBe(200);
+    const answer = (step = 1, marks = ["hit", "lost", "hit"], profile = "sensor") =>
+      call("POST", base + "/answers", guest.cookie, { step, pid: guest.uid, value: { profile, marks } });
+    expect((await answer()).json()).toEqual({ result: "rejected" });
+    clock += 27000;
+    expect((await answer(1, ["hit", "hit", "hit"], "tap")).json()).toEqual({ result: "rejected" });
+    expect((await answer(1, ["hit", "hit", "bad"])).json()).toEqual({ result: "rejected" });
+    expect((await answer()).json()).toEqual({ result: "sent" });
+    expect((await answer()).json()).toEqual({ result: "rejected" });
+    const first = (await call("GET", base + "/answers/1", host)).json();
+    const retry = freeze.retryLost(await load(), first, clock);
+    expect((await apply(retry)).statusCode).toBe(200);
+    expect(freeze.read((await load()).state.result)?.slots).toEqual([1]);
+    clock += 10000;
+    expect((await answer(2)).json()).toEqual({ result: "rejected" });
+    expect((await answer(2, ["moved"])).json()).toEqual({ result: "sent" });
+    const answers = (await call("GET", base + "/answers/2", host)).json();
+    const score = freeze.finish(await load(), answers);
+    expect((await apply(score)).statusCode).toBe(200);
+    expect((await apply(score)).statusCode).toBe(409);
+    expect((await load()).leaderboard[guest.uid].score).toBe(100);
+    const undo = freeze.pause(await load());
     expect((await apply(undo)).statusCode).toBe(200);
     expect((await apply(undo)).statusCode).toBe(409);
     expect((await load()).leaderboard[guest.uid].score).toBe(0);

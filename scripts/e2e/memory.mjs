@@ -48,20 +48,99 @@ async function version() {
   const v = await api("/health");
   assert.ok(v.ok && v.database === "ok" && v.version === report.version);
 }
-async function run(browser, playMode) {
+async function freezeRound(host, tv, users, teams, path) {
+  const [a, b, c] = users;
+  const mode = teams ? "captains" : "solo";
+  step("freeze " + mode + " setup");
+  await tv.locator(".ice-screen").waitFor();
+  await a.locator(".ice-player").waitFor();
+  await tv.locator(".ice-music").click();
+  if (teams) {
+    await c.getByText("Отвечает капитан", { exact: true }).first().waitFor();
+    assert.equal(await button(c, "Включить датчик").count(), 0);
+    for (const p of [a, b]) {
+      await p.evaluate(() => {
+        window.DeviceMotionEvent = class {};
+        window.spin = 0;
+        setInterval(() => {
+          const e = new Event("devicemotion");
+          e.accelerationIncludingGravity = { x: 0, y: 9.81, z: 0 };
+          e.rotationRate = { alpha: window.spin, beta: 0, gamma: 0 };
+          window.dispatchEvent(e);
+        }, 20);
+      });
+      await button(p, "Включить датчик").click();
+      await p.getByText("Датчик готов", { exact: true }).waitFor();
+    }
+  }
+  await button(host, "Начать раунд").click();
+  async function play(p, k) {
+    for (let i = 0; i < 3; i++) {
+      const slot = ".ice-player[data-slot='" + i + "']";
+      await p.locator(slot + "[data-mode='move']").waitFor();
+      if (teams)
+        await p.evaluate(() => {
+          window.spin = 85;
+        });
+      else await p.locator(".ice-tap").click();
+      await p
+        .locator(slot + "[data-mode='hold'], " + slot + "[data-mode='react']")
+        .first()
+        .waitFor();
+      if (teams)
+        await p.evaluate(
+          (v) => {
+            window.spin = v;
+          },
+          k && i === 1 ? 85 : 0,
+        );
+      if (k && i === 1 && !teams) {
+        await p.locator(slot + "[data-mode='hold']").waitFor();
+        await p.locator(".ice-tap").click();
+      }
+    }
+    await p.getByText("Ответ принят", { exact: true }).first().waitFor();
+  }
+  step("freeze " + mode + " input");
+  await Promise.all([play(a, 0), play(b, 1), tv.locator(".ice-screen[data-mode='hold']").first().waitFor()]);
+  step("freeze " + mode + " score");
+  await button(host, "Зачесть раунд").click();
+  await tv.locator(".ice-results").waitFor();
+  await a.locator(".ice-player h2").filter({ hasText: "+150" }).waitFor();
+  await b.locator(".ice-player h2").filter({ hasText: "+100" }).waitFor();
+  const s = await api(path);
+  assert.deepEqual(
+    Object.values(s.leaderboard)
+      .map((x) => x.score)
+      .sort((a, b) => a - b),
+    [100, 150],
+  );
+  done("freeze " + mode + " F01 scores 100/150");
+  await host.locator(".ice-host").getByRole("button", { name: "Награждение", exact: true }).click();
+  await button(host, "Открыть следующее место").click();
+  await host.waitForTimeout(1000);
+  await button(host, "Открыть следующее место").click();
+  await host.locator(".ice-host").getByRole("button", { name: "Завершить игру", exact: true }).waitFor();
+  assert.equal((await api(path)).state.stage, "podium");
+  done("freeze " + mode + " podium");
+}
+async function run(browser, playMode, mechanic = "memory") {
   await version();
   const teams = playMode === "teams",
     profile = teams ? "tilt" : "tap";
-  const id = "memory" + randomBytes(8).toString("hex");
+  const id = mechanic + randomBytes(8).toString("hex");
   const path = "/api/sessions/" + id;
-  const content = { rounds: 3, price: 100, pace: 1300, seconds: 3, profile };
-  const title = "Проверка движений • " + playMode;
+  const content =
+    mechanic === "freeze"
+      ? { rounds: 1, first: 0, profile: teams ? "sensor" : "tap", price: 150 }
+      : { rounds: 3, price: 100, pace: 1300, seconds: 3, profile };
+  const title = (mechanic === "freeze" ? "Проверка Замри • " : "Проверка движений • ") + playMode;
   step(playMode + " create");
   const { code } = await api("/api/sessions", {
     id,
     gameTitle: title,
-    gameSnapshot: { title, mechanic: "memory", content, themeId: "joyrest" },
-    mechanic: "memory",
+    gameSnapshot: { title, mechanic, content, themeId: "joyrest" },
+    mechanic,
     themeId: "joyrest",
     playMode,
     screenMode: "laptop",
@@ -111,6 +190,10 @@ async function run(browser, playMode) {
     const [a, b, c] = users;
     step(playMode + " start");
     await button(host, "Начать игру").click();
+    if (mechanic === "freeze") {
+      await freezeRound(host, tv, users, teams, path);
+      return;
+    }
     await tv.locator(".jr-mem-screen").waitFor();
     await a.locator(".jr-mem-player").waitFor();
     if (teams) {
@@ -209,7 +292,7 @@ async function run(browser, playMode) {
   } finally {
     await Promise.all(contexts.map((c) => c.close().catch(() => {})));
     await api(path + "/finish", { participantsCount: teams ? 3 : 2 });
-    done(playMode + " session closed");
+    done(mechanic + " " + playMode + " session closed");
   }
 }
 let browser;
@@ -219,6 +302,8 @@ try {
   assert.ok(process.env.LOAD_HOST_EMAIL && process.env.LOAD_HOST_PASSWORD);
   await api("/api/auth/login", { email: process.env.LOAD_HOST_EMAIL, password: process.env.LOAD_HOST_PASSWORD });
   browser = await chromium.launch();
+  await run(browser, "solo", "freeze");
+  await run(browser, "teams", "freeze");
   await run(browser, "solo");
   await run(browser, "teams");
   await version();

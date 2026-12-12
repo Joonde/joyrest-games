@@ -25,6 +25,7 @@ const assets = new Map([
   ["", "start.html"],
   ["/", "start.html"],
   ["/memory", "memory.html"],
+  ["/freeze", "freeze.html"],
   ["/camera", "index.html"],
   ["/qr.js", "qr.js"],
   ["/pose.task", "pose.task"],

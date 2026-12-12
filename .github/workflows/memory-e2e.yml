@@ -1,5 +1,5 @@
 # Проверка реальных сессий на общей тестовой платформе. Только по запросу и только для точной версии.
-name: Проверка игры Запомни движение
+name: Запомни движение и Замри
 
 on:
   push:
@@ -16,7 +16,7 @@ jobs:
     concurrency:
       group: e2e
       cancel-in-progress: false
-    timeout-minutes: 25
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,7 +31,7 @@ jobs:
           npx playwright install --with-deps chromium || npx playwright install chromium  # зеркало Ubuntu недоступно — у сборщика GitHub системные библиотеки уже есть
       - name: Проверка сборки на тестовом адресе
         run: |
-          for i in $(seq 1 74); do
+          for i in $(seq 1 91); do
             v=$(curl -fsS --max-time 8 https://test.games.joy-rest.ru/health | jq -r '.version' || true)
             [ "$v" = "$GITHUB_SHA" ] && exit 0
             sleep 12

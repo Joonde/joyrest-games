@@ -49,6 +49,7 @@ const BY_MECHANIC: Record<string, CategoryId> = {
   mafia: "cards",
   spy: "cards",
   durak: "cards",
+  freeze: "tracking",
   memory: "tracking",
   truth: "cards",
   perudo: "cards",

@@ -22,6 +22,7 @@ import { GUIDE_SPY } from "./editorGuide/spy";
 import { GUIDE_STAGE } from "./editorGuide/stage";
 import { GUIDE_STORY } from "./editorGuide/story";
 import { GUIDE_SURVIVAL } from "./editorGuide/survival";
+import { GUIDE_MEMORY } from "./editorGuide/memory";
 import { GUIDE_TRUTH } from "./editorGuide/truth";
 import { GUIDE_ROULETTE } from "./editorGuide/roulette";
 import { GUIDE_WAGER } from "./editorGuide/wager";
@@ -349,6 +350,7 @@ export const EDITOR_GUIDES: EditorGuide[] = [
   GUIDE_MAFIA,
   GUIDE_BUNKER,
   GUIDE_SPY,
+  GUIDE_MEMORY,
   GUIDE_TRUTH,
   GUIDE_STORY,
   GUIDE_DURAK,

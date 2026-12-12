@@ -1,3 +1,4 @@
+import * as memory from "../../src/mechanics/memory/logic";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -189,6 +190,43 @@ describe.skipIf(!url)("игра в реальном времени на PostgreS
     await sql.end();
     await admin.unsafe(`drop schema if exists ${SCHEMA} cascade`);
     await admin.end();
+  });
+
+  it("Запомни движение: ранний и повторный ответ отклоняются, зачёт и отмена однократны", async () => {
+    const guest = await device();
+    const base = "/api/sessions/memory1";
+    const content = memory.parse();
+    const created = await call("POST", "/api/sessions", host, {
+      id: "memory1", gameId: null, gameTitle: "Память", playMode: "solo", screenMode: "laptop",
+      themeId: "joyrest", mechanic: "memory", gameSnapshot: { title: "Память", content },
+    });
+    expect(created.statusCode, created.body).toBe(200);
+    await call("POST", base + "/participants/" + guest.uid + "/join", guest.cookie, { name: "Лена", teamId: null });
+    await call("POST", base + "/phase", host, { phase: "playing" });
+    const load = async () => (await call("GET", base, host)).json();
+    const apply = (change: object) => call("POST", base + "/apply", host, change);
+    const show = memory.begin(await load(), [{ id: guest.uid, captainUid: guest.uid, name: "Лена", kind: "player", teamId: null, joinedAt: clock }], content);
+    expect((await apply(show)).statusCode).toBe(200);
+    const shown = await load();
+    const pattern = memory.read(shown.state.result)!.pattern;
+    const answer = (profile = "tilt") => call("POST", base + "/answers", guest.cookie,
+      { step: shown.state.step, pid: guest.uid, value: { profile, moves: pattern, interrupted: false } });
+    expect((await answer()).json()).toEqual({ result: "rejected" });
+    expect((await apply(memory.openAnswer(shown))).statusCode).toBe(200);
+    expect((await answer()).json()).toEqual({ result: "rejected" });
+    clock += 8500;
+    expect((await answer("tap")).json()).toEqual({ result: "rejected" });
+    expect((await answer()).json()).toEqual({ result: "sent" });
+    expect((await answer()).json()).toEqual({ result: "rejected" });
+    const answers = (await call("GET", base + "/answers/1", host)).json();
+    const score = memory.finish(await load(), answers);
+    expect((await apply(score)).statusCode).toBe(200);
+    expect((await apply(score)).statusCode).toBe(409);
+    expect((await load()).leaderboard[guest.uid].score).toBe(100);
+    const undo = memory.pause(await load());
+    expect((await apply(undo)).statusCode).toBe(200);
+    expect((await apply(undo)).statusCode).toBe(409);
+    expect((await load()).leaderboard[guest.uid].score).toBe(0);
   });
 
   it("гость входит по устройству: cookie __Host-jr_d на 180 дней, повторный вход — тот же гость", async () => {

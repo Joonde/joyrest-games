@@ -9,6 +9,7 @@
  * `canSubmitAnswer` проверяется по его часам. Все записи повторяемы: id создаёт браузер,
  * ответ — ключ (сессия, шаг, участник).
  */
+import { accepts as acceptsMemory } from "../../src/mechanics/memory/logic";
 import { parseBranding } from "../../src/core/branding";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Sql, TransactionSql } from "postgres";
@@ -1882,6 +1883,7 @@ export function registerLive(app: FastifyInstance, options: LiveOptions): Hub {
         if (!race && recipient.captain_uid !== who.uid) {
           if (!teamLotto || !validMemberClaim(parseLotto(snapshotContent(fresh.game_snapshot)), pid, state, fresh.screen_mode, now(), body.value)) return undefined;
         }
+        if (fresh.mechanic === "memory" && !acceptsMemory(state, pid, body.value, now())) return undefined;
         if (fresh.mechanic === "roulette") {
           const roulette = parseRouletteResult(state.result);
           const content = parseRoulette(snapshotContent(fresh.game_snapshot));

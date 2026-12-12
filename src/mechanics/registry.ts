@@ -27,6 +27,7 @@ import { hundred } from "./hundred";
 import { DEMO_HUNDRED } from "./hundred/demo";
 import { durak } from "./durak";
 import { createDurak } from "./durak/content";
+import { memory } from "./memory";
 import { truth } from "./truth";
 import { perudo } from "./perudo";
 import { HIDDEN_MECHANICS } from "./hidden";
@@ -61,7 +62,7 @@ function register<Content, AnswerValue, S extends Step>(mechanic: Mechanic<Conte
 }
 
 /** Реестр механик. Новая механика подключается одной строкой здесь. */
-export const mechanics: AnyMechanic[] = [register(quiz), register(lotto), register(board), register(checkers), register(dance), register(stage), register(quest), register(millionaire), register(hundred), register(survival), register(dragon), register(olymp), register(mafia), register(spy), register(durak), register(truth), register(perudo), register(wager), register(wine), register(story), register(bunker), register(aquarium), register(bublikator), register(matryoshka), register(roulette), register(evening)];
+export const mechanics: AnyMechanic[] = [register(quiz), register(lotto), register(board), register(checkers), register(dance), register(stage), register(memory), register(quest), register(millionaire), register(hundred), register(survival), register(dragon), register(olymp), register(mafia), register(spy), register(durak), register(truth), register(perudo), register(wager), register(wine), register(story), register(bunker), register(aquarium), register(bublikator), register(matryoshka), register(roulette), register(evening)];
 
 export function getMechanic(id: string | null): AnyMechanic | undefined {
   return id ? mechanics.find((m) => m.id === id) : undefined;
@@ -83,6 +84,7 @@ const HINTS: Record<string, string> = {
   perudo: "Кости лжеца из «Пиратов Карибского моря»: свои кости тайно на телефоне, ставки по кругу, «Не верю!» и вскрытие на экране. Игроки или команды, до 10 стаканов.",
   wager: "Ответ — число: команды пишут догадки, на экране они выстраиваются по возрастанию с коэффициентами, все ставят фишки на самую точную. Можно выиграть, даже не зная ответа.",
   wine: "18+. Дегустация как казино: гости пробуют вино и ставят фишки на телефоне — цвет, Свет, сладость, страна, сорт, год. «Открыть бутылку» — паспорт на экране и выигрыши по коэффициентам.",
+  memory: "Запомните от трёх до пяти движений и повторите их наклонами телефона. Есть режим с кнопками.",
   truth: "Ходы по очереди: игрок касается на телефоне «Правда» или «Действие», карточка открывается на экране. Колода обычная и 18+, задания от гостей.",
   durak: "Подкидной и переводной: стол с крупье на экране, свои карты веером на телефоне. 10 колод на выбор, голосование гостей за колоду.",
   mafia: "Классика и новые роли: Красотка блокирует действия, Адвокат скрывает мафию, Маньяк играет против всех. Тайные карты, ночные ходы и голосование.",
@@ -253,6 +255,7 @@ export const allDemoGames: Array<{ mechanic: string; title: string; hint: string
   { mechanic: olymp.id, title: "Олимп: Вечная зима", hint: "История на 1–2 часа: 10 богов, проверки d100, развилки, Поля Асфоделей и дворец Аида, бои с волками, тенями, Цербером и Пожирателем зимы, три концовки.", content: createOlymp(), playMode: "teams", ageRating: "18+", themeId: "winter" },
   { mechanic: olymp.id, title: "Олимп: Метка Тёмного мира", hint: "Вторая история, 1–1,5 часа: кто-то крадёт огонь очага Гестии. Лемнос или Дельфы, море, Лабиринт Крита, Минотавр и Вестник Эреба, три концовки.", content: { ...createOlymp(), story: "mark" }, playMode: "teams", ageRating: "18+", themeId: "adventure" },
   { mechanic: dragon.id, title: "Бой с драконом", hint: "2 боя по 8 заданий: вопросы, силовые задания, песни и кубик; 10 героев.", content: DEMO_DRAGON, playMode: "teams", themeId: "adventure" },
+  { mechanic: memory.id, title: "Запомни движение", hint: "3 раунда на память. Повторите наклоны телефона в правильном порядке.", content: memory.create() },
   { mechanic: truth.id, title: "Правда или действие", hint: "40 карточек для любой компании: 20 вопросов и 20 заданий, 3 круга, задания от гостей.", content: DEMO_TRUTH, playMode: "solo" },
   { mechanic: truth.id, title: "Правда или действие 18+", hint: "Обычная колода и 16 карточек для взрослой вечеринки.", content: DEMO_TRUTH_ADULT, playMode: "solo", ageRating: "18+" },
   { mechanic: mafia.id, title: "Мафия", hint: "Клубная классика для 5–30 игроков: 3 партии подряд, роли по числу игроков, речь 60 с, голосование 30 с.", content: createMafia(), playMode: "solo", ageRating: "12+" },

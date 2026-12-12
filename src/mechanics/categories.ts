@@ -16,7 +16,7 @@ export interface Category {
 /** Порядок разделов на экране. */
 export const CATEGORIES: Category[] = [
   { id: "evening", title: "Мероприятия из блоков", icon: "🎉", hint: "Несколько игр подряд по одному коду: общий счёт вечера и победители блоков" },
-  { id: "tracking", title: "Интерактивные игры с трекингом", icon: "◎", hint: "Танцы с оценкой движений телефона" },
+  { id: "tracking", title: "Интерактивные игры с трекингом", icon: "◎", hint: "Движения телефона, игры на память и танцы" },
   { id: "quiz", title: "Квизы", icon: "🧠", hint: "Вопросы на экране, ответы на телефонах" },
   { id: "music", title: "Музыкальные", icon: "🎵", hint: "«Узнай по нотам», музыкальное лото" },
   { id: "tv", title: "Телешоу", icon: "📺", hint: "«Ставка на знания», «Миллион на кону», «Что скажет большинство», «Гонка на выживание»" },
@@ -49,6 +49,7 @@ const BY_MECHANIC: Record<string, CategoryId> = {
   mafia: "cards",
   spy: "cards",
   durak: "cards",
+  memory: "tracking",
   truth: "cards",
   perudo: "cards",
   wine: "cards",

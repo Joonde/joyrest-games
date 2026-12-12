@@ -1,9 +1,9 @@
 # Проверка реальных сессий на общей тестовой платформе. Только по запросу и только для точной версии.
-name: Повтор на стенде 9d9bd9a5 без выкладки
+name: Джой в зале на стенде 9d9bd9a5 без выкладки
 
 on:
   push:
-    branches: ["qa/joy-9d9bd9a5"]
+    branches: ["qa/joy-room-9d9bd9a5"]
 
 env:
   TEST_BUILD: "9d9bd9a52e14659ca7df8eef4d76fa33e5fcbdb1"
@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   check:
-    name: Личная игра и команды
+    name: Три телефона и экран зала
     if: contains(github.event.head_commit.message, '[memory-check]')
     runs-on: ubuntu-24.04
     concurrency:

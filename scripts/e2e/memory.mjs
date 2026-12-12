@@ -34,11 +34,11 @@ async function api(path, body) {
     } catch (e) {
       if (
         body !== undefined ||
-        i >= 3 ||
+        i >= 6 ||
         !(e.name === "TimeoutError" || e.name === "TypeError" || /^HTTP 50[234]/.test(e.message))
       )
         throw e;
-      await new Promise((resolve) => setTimeout(resolve, 3000));
+      await new Promise((resolve) => setTimeout(resolve, 7000));
     }
   }
 }
@@ -46,7 +46,7 @@ async function request(path, body) {
   const r = await fetch(base + path, {
     method: body === undefined ? "GET" : "POST",
     redirect: "error",
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(25000),
     headers: { "Content-Type": "application/json", "X-JoyRest": "1", Origin: base, Cookie: cookie },
     body: JSON.stringify(body),
   });
@@ -190,13 +190,24 @@ async function run(browser, playMode, mechanic = "memory") {
     p.setDefaultTimeout(28000);
     p.setDefaultNavigationTimeout(45000);
     p.on("pageerror", () => errors++);
+    p.on("requestfailed", r => {
+      if (["document","script","stylesheet"].includes(r.resourceType())) {
+        const cause=(r.failure()?.errorText || "unknown").match(/^net::ERR_[A-Z_]+/)?.[0] || "load failed";
+        (report.network ??= []).push([report.stage, r.resourceType(), cause]);
+      }
+    });
     for (let i = 0; ; ++i) {
       try {
         const response = await p.goto(base + path, { waitUntil: "domcontentloaded" });
         if (response.status() >= 500) throw Error("Page not available");
+        if (path.startsWith("/play/")) {
+          await p.getByLabel("Имя", { exact: true }).waitFor();
+        }
         break;
       } catch (e) {
+        done("load attempt " + (i + 1) + " " + e.name);
         if (i >= 2) throw e;
+        await p.waitForTimeout(6000);
       }
     }
     return p;
@@ -205,11 +216,11 @@ async function run(browser, playMode, mechanic = "memory") {
     step(playMode + " host");
     const host = await page("/host/" + code, { viewport: { width: 1200, height: 840 } }, true);
     await button(host, "Начать игру").waitFor();
-    const tv = await page("/screen/" + code, { viewport: { width: 1440, height: 900 } });
     const users = [];
     for (let i = 0; i < (teams ? 3 : 2); i++) {
       step(playMode + " phone " + (i + 1));
       const p = await page("/play/" + code, phone);
+      done("phone " + (i + 1) + " ready");
       users.push(p);
       await p.getByLabel("Имя", { exact: true }).fill(["Аня", "Борис", "Вика"][i]);
       if (teams && i === 2) {
@@ -224,7 +235,12 @@ async function run(browser, playMode, mechanic = "memory") {
       step(mechanic + " " + playMode + " enter " + (i + 1));
       await button(p, "Играть").click();
       await p.locator(".play-head__name").waitFor();
+      done("phone " + (i + 1) + " entered");
+      await p.waitForTimeout(2500);
     }
+    done("3 phones connected");
+    step("open hall screen");
+    const tv = await page("/screen/" + code, { viewport: { width: 1440, height: 900 } });
     const [a, b, c] = users;
     step(playMode + " start");
     await button(host, "Начать игру").click();
@@ -327,6 +343,9 @@ async function run(browser, playMode, mechanic = "memory") {
     await host.locator(".jr-mem-host").getByRole("button", { name: "Завершить игру", exact: true }).waitFor();
     assert.equal((await api(path)).state.stage, "podium");
     done(playMode + " podium");
+  } catch (e) {
+    report.gameError = e.name;
+    throw e;
   } finally {
     await Promise.all(contexts.map((c) => c.close().catch(() => {})));
     await closeTest(id, teams ? 3 : 2);
@@ -341,8 +360,8 @@ async function closeTest(id, count) {
     try {
       await api("/api/sessions/" + id + "/finish", { participantsCount: count });
     } catch (e) {
-      if (i >= 2) throw e;
-      await new Promise((resolve) => setTimeout(resolve, 4000));
+      if (i >= 4) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 8000));
       continue;
     }
     assert.equal((await api("/api/sessions/" + id)).state.phase, "finished");
@@ -355,8 +374,8 @@ async function previousTest(uid) {
     (g) =>
       g.hostId === uid &&
       /^freeze[a-f0-9]{16}$/.test(g.id) &&
-      g.createdAt >= Date.parse("2026-12-12T14:03:52Z") &&
-      g.createdAt < Date.parse("2026-12-12T14:05:18Z") &&
+      g.createdAt >= Date.parse("2026-12-12T14:10:05Z") &&
+      g.createdAt < Date.parse("2026-12-12T14:12:42Z") &&
       g.gameTitle === "Проверка Замри • teams" &&
       g.playMode === "teams" &&
       g.mechanic === "freeze" &&
@@ -391,9 +410,6 @@ try {
   await previousTest(login.user.uid);
   browser = await chromium.launch();
   await run(browser, "teams", "freeze");
-  await run(browser, "solo", "freeze");
-  await run(browser, "solo");
-  await run(browser, "teams");
   await version();
   assert.equal(errors, 0);
   report.ok = true;

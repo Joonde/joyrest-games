@@ -1,0 +1,28 @@
+{
+  "version": "6078704e9acdf57c9a735876b0262c33cfeb32cf",
+  "run": "48976745673",
+  "done": [
+    "interrupted test lobby closed",
+    "freeze captains F01 scores 100/150",
+    "freeze captains podium",
+    "freeze teams session closed",
+    "freeze solo F01 scores 100/150",
+    "freeze solo podium",
+    "freeze solo session closed",
+    "solo 3 steps, scores 67/100",
+    "undo 0/0",
+    "solo 3 steps, scores 67/100",
+    "solo 4 steps, scores 142/200",
+    "solo 5 steps, scores 222/300",
+    "solo podium",
+    "memory solo session closed",
+    "two captains, one member, synthetic motion",
+    "teams 3 steps, scores 67/100",
+    "teams 4 steps, scores 142/200",
+    "teams 5 steps, scores 222/300",
+    "teams podium",
+    "memory teams session closed"
+  ],
+  "stage": "complete",
+  "ok": true
+}

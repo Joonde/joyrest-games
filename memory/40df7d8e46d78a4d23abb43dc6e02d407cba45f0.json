@@ -1,0 +1,21 @@
+{
+  "version": "9d9bd9a52e14659ca7df8eef4d76fa33e5fcbdb1",
+  "run": "48984276922",
+  "done": [
+    "interrupted test lobby closed",
+    "phone 1 ready",
+    "phone 1 entered",
+    "phone 2 ready",
+    "phone 2 entered",
+    "phone 3 ready",
+    "freeze phone 3 chose team",
+    "phone 3 entered",
+    "3 phones connected",
+    "hero joy on screen",
+    "freeze captains F01 scores 100/150",
+    "freeze captains podium",
+    "freeze teams session closed"
+  ],
+  "stage": "complete",
+  "ok": true
+}

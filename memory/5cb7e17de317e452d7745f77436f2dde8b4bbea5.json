@@ -1,0 +1,10 @@
+{
+  "version": "9d9bd9a52e14659ca7df8eef4d76fa33e5fcbdb1",
+  "run": "48983584353",
+  "done": [
+    "interrupted test lobby closed"
+  ],
+  "stage": "teams phone 3",
+  "ok": false,
+  "error": "TypeError"
+}

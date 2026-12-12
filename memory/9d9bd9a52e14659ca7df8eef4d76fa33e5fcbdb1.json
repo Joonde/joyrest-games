@@ -1,0 +1,12 @@
+{
+  "version": "9d9bd9a52e14659ca7df8eef4d76fa33e5fcbdb1",
+  "run": "48982200523",
+  "done": [
+    "hero iskra on screen",
+    "freeze solo F01 scores 100/150",
+    "freeze solo podium",
+    "freeze solo session closed"
+  ],
+  "stage": "teams phone 3",
+  "ok": false
+}

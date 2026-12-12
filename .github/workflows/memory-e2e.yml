@@ -1,9 +1,12 @@
 # Проверка реальных сессий на общей тестовой платформе. Только по запросу и только для точной версии.
-name: Запомни движение и Замри
+name: Повтор на стенде 9d9bd9a5 без выкладки
 
 on:
   push:
-    branches: ["claude/memory-iphone-test"]
+    branches: ["qa/joy-9d9bd9a5"]
+
+env:
+  TEST_BUILD: "9d9bd9a52e14659ca7df8eef4d76fa33e5fcbdb1"
 
 permissions:
   contents: read
@@ -31,9 +34,9 @@ jobs:
           npx playwright install --with-deps chromium || npx playwright install chromium  # зеркало Ubuntu недоступно — у сборщика GitHub системные библиотеки уже есть
       - name: Проверка сборки на тестовом адресе
         run: |
-          for i in $(seq 1 91); do
+          for i in $(seq 1 14); do
             v=$(curl -fsS --max-time 8 https://test.games.joy-rest.ru/health | jq -r '.version' || true)
-            [ "$v" = "$GITHUB_SHA" ] && exit 0
+            [ "$v" = "$TEST_BUILD" ] && exit 0
             sleep 12
           done
           echo "На тестовой платформе другая версия. Игровые сессии создавать не будем."

@@ -1,0 +1,11 @@
+{
+  "version": "6078704e9acdf57c9a735876b0262c33cfeb32cf",
+  "run": "48975252678",
+  "done": [
+    "freeze solo F01 scores 100/150",
+    "freeze solo podium",
+    "freeze solo session closed"
+  ],
+  "stage": "teams phone 3",
+  "ok": false
+}

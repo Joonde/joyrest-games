@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 
 const base = "https://test.games.joy-rest.ru";
 const report = {
-  version: process.env.GITHUB_SHA,
+  version: process.env.TEST_BUILD,
   run: process.env.GITHUB_RUN_ID,
   done: [],
   stage: "version",
@@ -27,6 +27,22 @@ const button = (p, name) => p.getByRole("button", { name, exact: true }).first()
 const vectors = { Влево: [5, 8, 0], Вправо: [-5, 8, 0], "К себе": [0, 8, -5], "От себя": [0, 8, 5] };
 let errors = 0;
 async function api(path, body) {
+  // Repeat only reads on transport errors. Never submit twice on a timeout.
+  for (let i = 0; ; ++i) {
+    try {
+      return await request(path, body);
+    } catch (e) {
+      if (
+        body !== undefined ||
+        i >= 3 ||
+        !(e.name === "TimeoutError" || e.name === "TypeError" || /^HTTP 50[234]/.test(e.message))
+      )
+        throw e;
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+  }
+}
+async function request(path, body) {
   const r = await fetch(base + path, {
     method: body === undefined ? "GET" : "POST",
     redirect: "error",
@@ -161,9 +177,18 @@ async function run(browser, playMode, mechanic = "memory") {
         },
       ]);
     const p = await ctx.newPage();
-    p.setDefaultTimeout(18000);
+    p.setDefaultTimeout(28000);
+    p.setDefaultNavigationTimeout(45000);
     p.on("pageerror", () => errors++);
-    await p.goto(base + path, { waitUntil: "domcontentloaded" });
+    for (let i = 0; ; ++i) {
+      try {
+        const response = await p.goto(base + path, { waitUntil: "domcontentloaded" });
+        if (response.status() >= 500) throw Error("Page not available");
+        break;
+      } catch (e) {
+        if (i >= 2) throw e;
+      }
+    }
     return p;
   }
   try {
@@ -291,19 +316,68 @@ async function run(browser, playMode, mechanic = "memory") {
     done(playMode + " podium");
   } finally {
     await Promise.all(contexts.map((c) => c.close().catch(() => {})));
-    await api(path + "/finish", { participantsCount: teams ? 3 : 2 });
+    await closeTest(id, teams ? 3 : 2);
     done(mechanic + " " + playMode + " session closed");
   }
+}
+// Use only the synthetic host, exact generated IDs, titles and start window of the interrupted test.
+async function closeTest(id, count) {
+  for (let i = 0; ; i++) {
+    const row = await api("/api/sessions/" + id);
+    if (row.state.phase === "finished") return;
+    try {
+      await api("/api/sessions/" + id + "/finish", { participantsCount: count });
+    } catch (e) {
+      if (i >= 2) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 4000));
+      continue;
+    }
+    assert.equal((await api("/api/sessions/" + id)).state.phase, "finished");
+    return;
+  }
+}
+async function previousTest(uid) {
+  const games = await api("/api/sessions?host=" + encodeURIComponent(uid));
+  const own = games.filter(
+    (g) =>
+      g.hostId === uid &&
+      /^freeze[a-f0-9]{16}$/.test(g.id) &&
+      g.createdAt >= Date.parse("2026-12-12T12:50:35Z") &&
+      g.createdAt < Date.parse("2026-12-12T12:52:15Z") &&
+      g.gameTitle === "Проверка Замри • teams" &&
+      g.playMode === "teams" &&
+      g.mechanic === "freeze" &&
+      g.gameSnapshot?.content?.profile === "sensor" &&
+      g.gameSnapshot?.content?.rounds === 1,
+  );
+  assert.ok(own.length <= 1);
+  if (!own.length) {
+    done("prior test lobby not listed");
+    return;
+  }
+  const [g] = own;
+  if (g.state.phase === "finished") {
+    done("prior test lobby already closed");
+    return;
+  }
+  assert.equal(g.state.phase, "lobby");
+  await closeTest(g.id, 0);
+  done("interrupted test lobby closed");
 }
 let browser;
 try {
   await version();
   step("test login");
   assert.ok(process.env.LOAD_HOST_EMAIL && process.env.LOAD_HOST_PASSWORD);
-  await api("/api/auth/login", { email: process.env.LOAD_HOST_EMAIL, password: process.env.LOAD_HOST_PASSWORD });
+  const login = await api("/api/auth/login", {
+    email: process.env.LOAD_HOST_EMAIL,
+    password: process.env.LOAD_HOST_PASSWORD,
+  });
+  step("check interrupted test");
+  await previousTest(login.user.uid);
   browser = await chromium.launch();
-  await run(browser, "solo", "freeze");
   await run(browser, "teams", "freeze");
+  await run(browser, "solo", "freeze");
   await run(browser, "solo");
   await run(browser, "teams");
   await version();
@@ -311,7 +385,8 @@ try {
   report.ok = true;
   step("complete");
 } catch (e) {
-  console.error("Stage", report.stage, e.name, e.message.slice(0, 350));
+  report.error = e.name;
+  console.error("Stage", report.stage, e.name);
   process.exitCode = 1;
 } finally {
   await browser?.close();

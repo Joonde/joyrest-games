@@ -199,3 +199,32 @@ describe("Замри! • окно неподвижности", () => {
     expect(sensor.fresh(1600)).toBe(false);
   });
 });
+
+describe("Танцевальные серии", () => {
+  it("программа с подсказками и общими часами не меняет старые игры", () => {
+    for (let first = 0; first < 5; first++) {
+      const c = parse({ first, dance: true, hero: "joy", rounds: 5 });
+      for (let take = 0; take < 4; take++) {
+        const s = clipFor({ ...c, take });
+        expect(s.duration).toBeGreaterThan(30);
+        expect(s.duration).toBeLessThan(40);
+        expect(s.stops[0]).toBeGreaterThan(6);
+        expect(s.stops.at(-1)! + 2).toBeLessThan(s.duration);
+        for (const [i, t] of s.stops.entries()) if (i) expect(t - s.stops[i - 1]!).toBeGreaterThan(3);
+      }
+      const show = applyChange(blank, begin(blank, participants, c), 500);
+      const a = read(show.state.result)!;
+      const plan = timeline(a);
+      expect(plan.clip.id).toBe("D0" + (first + 1));
+      for (const t of plan.stops) {
+        expect(moment(a, t).music).toBe(moment(a, t + 1999).music);
+        expect(moment(a, t + 2000).mode).toBe("move");
+      }
+      const p = applyChange(show, pause(show), 10000);
+      const again = applyChange(p, begin(p, participants, c), 20000);
+      expect(timeline(read(again.state.result)!).stops).toEqual(plan.stops);
+    }
+    expect(clipFor(parse({ hero: "joy" })).id).toBe("F01");
+    expect(clipFor(parse({ hero: "neon", dance: true })).id).toBe("F01");
+  });
+});

@@ -4,6 +4,8 @@ import type { PlayerViewProps, ViewProps } from "../types";
 import { clock } from "../../data";
 import {
   clipFor,
+  cues,
+  choreography,
   clips,
   heroes,
   elapsed,
@@ -30,7 +32,23 @@ import iskra2 from "./iskra-2.webp";
 import joy0 from "./joy-0.webp";
 import joy1 from "./joy-1.webp";
 import joy2 from "./joy-2.webp";
+import joyD0 from "./joy-d0.webp";
+import joyD1 from "./joy-d1.webp";
+import joyD2 from "./joy-d2.webp";
+import joyD3 from "./joy-d3.webp";
+import joyD4 from "./joy-d4.webp";
+import joyD5 from "./joy-d5.webp";
+import iskraD0 from "./iskra-d0.webp";
+import iskraD1 from "./iskra-d1.webp";
+import iskraD2 from "./iskra-d2.webp";
+import iskraD3 from "./iskra-d3.webp";
+import iskraD4 from "./iskra-d4.webp";
+import iskraD5 from "./iskra-d5.webp";
 import "./freeze.css";
+const danceSheets = {
+  joy: [joyD0, joyD1, joyD2, joyD3, joyD4, joyD5],
+  iskra: [iskraD0, iskraD1, iskraD2, iskraD3, iskraD4, iskraD5],
+};
 
 const sheets = {
   neon: [move0, move1, move2],
@@ -93,11 +111,24 @@ export function Screen({ session: s, content }: ViewProps<Settings>) {
   const beats = ((time ? time.music : r ? 0 : now * 0.64) * track.bpm) / 60000;
   const hero = c.hero ?? "neon";
   const trackIndex = (c.first + (r?.number ?? 1) - 1) % clips.length;
+  const dance = c.dance && hero !== "neon" ? choreography(trackIndex, beats) : null;
+  const catalogue = hero === "neon" ? null : danceSheets[hero];
   const cycle = Math.floor(beats / 4);
   const style = [0, 1, 2, cycle % 2 ? 2 : 1, cycle % 2][trackIndex]!;
   // Tracks F04 and F05 alternate between two moves in the same round.
   useEffect(() => {
-    if (trackIndex < 3 || typeof Image === "undefined") return;
+    if (typeof Image === "undefined") return;
+    if (c.dance && catalogue) {
+      const warm = catalogue.map((src) => {
+        const img = new Image();
+        img.src = src;
+        return img;
+      });
+      return () => {
+        warm.length = 0;
+      };
+    }
+    if (trackIndex < 3) return;
     const pair = trackIndex === 3 ? [1, 2] : [0, 1];
     const warm = pair.map((i) => {
       const img = new Image();
@@ -107,13 +138,15 @@ export function Screen({ session: s, content }: ViewProps<Settings>) {
     return () => {
       warm.length = 0;
     };
-  }, [hero, trackIndex]);
-  const frame = Math.floor(12 * beats) % 24;
+  }, [hero, trackIndex, c.dance, catalogue]);
+  const frame = dance?.frame ?? Math.floor(12 * beats) % 24;
   const progress = time ? Math.min(1, Math.max(0, time.ms / time.duration)) : scored ? 1 : 0;
   const plan = r ? timeline(r) : { stops: track.stops.map((t) => t * 1000), duration: track.duration * 1000 };
   return (
     <div
-      className={"jr-ice ice-screen" + (stop ? " ice-stop" : "") + (scored ? " ice-score" : "")}
+      className={
+        "jr-ice ice-screen" + (dance ? " ice-dance" : "") + (stop ? " ice-stop" : "") + (scored ? " ice-score" : "")
+      }
       data-mode={time?.mode ?? r?.phase ?? "idle"}
     >
       <div className="ice-lights" />
@@ -125,8 +158,11 @@ export function Screen({ session: s, content }: ViewProps<Settings>) {
         role="img"
         aria-label={heroes[hero]}
         style={{
-          backgroundImage: frames[hero][style],
-          backgroundPosition: (frame % 6) * 20 + "% " + (Math.floor(frame / 6) * 100) / 3 + "%",
+          backgroundImage: dance && catalogue ? image(catalogue[dance.style]!) : frames[hero][style],
+          backgroundSize: dance ? "800% 600%" : undefined,
+          backgroundPosition: dance
+            ? ((frame % 8) * 100) / 7 + "% " + Math.floor(frame / 8) * 20 + "%"
+            : (frame % 6) * 20 + "% " + (Math.floor(frame / 6) * 100) / 3 + "%",
         }}
       />
       <div className="ice-info">
@@ -146,8 +182,14 @@ export function Screen({ session: s, content }: ViewProps<Settings>) {
           </span>
           {track.id}　{track.name}
         </div>
-        <h1>{title}</h1>
-        <p>{text}</p>
+        <h1>{run && dance ? cues[dance.style] : title}</h1>
+        <p>
+          {run && dance
+            ? dance.soon
+              ? "Дальше · " + cues[dance.next]
+              : "Повторяй за " + (hero === "joy" ? "Джой" : "Искрой")
+            : text}
+        </p>
         {stop && (
           <div className="ice-fill">
             <span style={{ width: Math.max(0, ((time.ms - time.stop - grace) * 100) / hold) + "%" }} />
@@ -183,7 +225,9 @@ export function Screen({ session: s, content }: ViewProps<Settings>) {
             {stop && r
               ? "Стоп № " + (r.slots[time.at]! + 1)
               : run
-                ? "В ритме"
+                ? dance
+                  ? "В ритме · " + ((Math.floor(beats) % 8) + 1) + " / 8"
+                  : "В ритме"
                 : c.profile === "sensor"
                   ? "Датчик движения"
                   : "Кнопка в ритм"}
@@ -192,13 +236,14 @@ export function Screen({ session: s, content }: ViewProps<Settings>) {
         </div>
         <div className="ice-progress">
           <span style={{ width: progress * 100 + "%" }} />
-          {plan.stops.map((t) => (
-            <b
-              key={t}
-              className={progress >= t / plan.duration ? "ice-past" : ""}
-              style={{ left: (t * 100) / plan.duration + "%" }}
-            />
-          ))}
+          {!dance &&
+            plan.stops.map((t) => (
+              <b
+                key={t}
+                className={progress >= t / plan.duration ? "ice-past" : ""}
+                style={{ left: (t * 100) / plan.duration + "%" }}
+              />
+            ))}
         </div>
       </div>
     </div>
@@ -217,7 +262,7 @@ function marksText(r: Round, pid: string) {
       <ol className="ice-detail">
         {row.marks.map((v, i) => (
           <li key={i}>
-            {clipFor(r.settings, r.number).stops[i]} с　{labels[v]}
+            {clipFor(r.settings, r.number).stops[i]?.toLocaleString("ru-RU")} с　{labels[v]}
           </li>
         ))}
       </ol>

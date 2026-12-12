@@ -2,10 +2,18 @@ const es = require("esbuild"),
   fs = require("fs");
 (async () => {
   const portable = process.env.MOTION_PORTABLE === "1";
-  for (const game of ["memory", "freeze"]) {
+  fs.cpSync("test-motion/duo/art", "test-motion/web/duo", { recursive: true });
+  for (const game of ["memory", "freeze", "duo"]) {
+    if (game === "duo" && portable) continue;
     const output = await es.build({
       bundle: true,
-      entryPoints: [game === "memory" ? "test-motion/lab.tsx" : "test-motion/freeze.tsx"],
+      entryPoints: [
+        game === "duo"
+          ? "test-motion/duo/app.tsx"
+          : game === "memory"
+            ? "test-motion/lab.tsx"
+            : "test-motion/freeze.tsx",
+      ],
       loader: { ".webp": portable ? "dataurl" : "file" },
       assetNames: "[name]",
       publicPath: "/motion",
@@ -47,6 +55,7 @@ const es = require("esbuild"),
       .join("");
     const notice = [
       "public/fonts/OFL.txt",
+      ...(game === "duo" ? ["test-motion/web/QRCODE-LICENSE.txt", "test-motion/web/DIJKSTRA-LICENSE.txt"] : []),
       "node_modules/react/LICENSE",
       "node_modules/react-dom/LICENSE",
       "node_modules/scheduler/LICENSE",
@@ -57,7 +66,7 @@ const es = require("esbuild"),
     fs.writeFileSync(
       "test-motion/web/" + game + ".html",
       '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>JoyRest • ' +
-        (game === "memory" ? "Запомни движение" : "Замри!") +
+        (game === "duo" ? "Игры с Джой и Искрой" : game === "memory" ? "Запомни движение" : "Замри!") +
         "</title><!--" +
         notice +
         "--><style>" +

@@ -30,6 +30,7 @@ function App() {
     [c, setC] = useState(() =>
       parse({
         hero: new URLSearchParams(location.search).get("hero") ?? "iskra",
+        dance: new URLSearchParams(location.search).get("mode") !== "classic",
         profile: location.hash === "#tap" ? "tap" : "sensor",
       }),
     ),
@@ -103,7 +104,7 @@ function App() {
               className="lab-hero"
               aria-label="Персонаж"
               value={c.hero}
-              onChange={(e) => setC(parse({ ...c, hero: e.target.value }))}
+              onChange={(e) => setC(parse({ ...c, hero: e.target.value, dance: c.hero === "neon" || !!c.dance }))}
             >
               {Object.entries(heroes).map(([id, title]) => (
                 <option key={id} value={id}>

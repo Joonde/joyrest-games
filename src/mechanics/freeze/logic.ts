@@ -12,7 +12,15 @@ export const clips = [
 ];
 export const heroes = { iskra: "Искра", joy: "Джой", neon: "Neon" } as const;
 export type Hero = keyof typeof heroes;
-export type Settings = { hero: Hero; profile: "sensor" | "tap"; first: number; rounds: number; price: number };
+export type Settings = {
+  dance?: boolean;
+  take?: number;
+  hero: Hero;
+  profile: "sensor" | "tap";
+  first: number;
+  rounds: number;
+  price: number;
+};
 export type Mark = "hit" | "moved" | "still" | "lost";
 export type Reply = { profile: Settings["profile"]; marks: Mark[] };
 export type Row = { pid: string; marks: Mark[]; delta: number; hit: number };
@@ -38,6 +46,9 @@ const clamp = (x: unknown, lo: number, hi: number, d: number) =>
 export function parse(raw?: unknown): Settings {
   const x = obj(raw);
   return {
+    ...(x.dance === true && (x.hero === "joy" || x.hero === "iskra")
+      ? { dance: true, take: clamp(x.take, 0, 3, 0) }
+      : {}),
     // A snapshot from before the selector must still show Neon.
     hero: x.hero === "joy" || x.hero === "iskra" ? x.hero : "neon",
     profile: x.profile === "tap" ? "tap" : "sensor",
@@ -46,7 +57,37 @@ export function parse(raw?: unknown): Settings {
     price: clamp(x.price, 10, 1000, 150),
   };
 }
-export const clipFor = (c: Settings, n = 1) => clips[(c.first + n - 1) % clips.length]!;
+// A take is chosen once at launch, then shared by the host, screen and phones.
+export const dances = [
+  { id: "D01", name: "Шаг за шагом", duration: 35, bpm: 112, stops: [9, 19, 29], moves: [0, 1, 2, 0, 3, 4, 1, 5] },
+  { id: "D02", name: "По волнам", duration: 36, bpm: 116, stops: [8, 16, 24, 32], moves: [2, 0, 4, 1, 3, 0, 2, 5] },
+  { id: "D03", name: "Лови ритм", duration: 38, bpm: 120, stops: [8, 17, 26, 34], moves: [3, 0, 1, 5, 4, 2, 3, 1] },
+  { id: "D04", name: "Мягкий грув", duration: 34, bpm: 108, stops: [8, 18, 29], moves: [4, 0, 2, 1, 0, 4, 5, 3] },
+  { id: "D05", name: "Все вместе", duration: 37, bpm: 124, stops: [9, 16, 24, 33], moves: [0, 2, 5, 3, 4, 1, 2, 0] },
+];
+export const cues = ["Шаг в сторону", "Руки вверх", "Тянись вбок", "Пружинка", "Поворот плеч", "Выше колени"];
+export function choreography(index: number, beats: number) {
+  const moves = dances[index]!.moves;
+  const i = Math.floor(beats / 8) % moves.length;
+  return {
+    style: moves[i]!,
+    next: moves[(i + 1) % moves.length]!,
+    soon: beats % 8 >= 6,
+    frame: Math.floor(beats * 12) % 48,
+  };
+}
+export function clipFor(c: Settings, n = 1) {
+  const index = (c.first + n - 1) % clips.length;
+  if (!c.dance) return clips[index]!;
+  const song = dances[index]!;
+  const offsets = [
+    [0, 0, 0, 0],
+    [1, -1, 0.5, -0.5],
+    [-0.5, 1, -1, 0.5],
+    [0.5, -0.5, 1, 0],
+  ][c.take ?? 0]!;
+  return { ...song, stops: song.stops.map((s, i) => s + offsets[i]!) };
+}
 const validMarks = (a: unknown, len: number): a is Mark[] =>
   Array.isArray(a) && a.length === len && a.every((k) => typeof k === "string" && Object.hasOwn(labels, k));
 export function read(raw: unknown): Round | null {
@@ -161,6 +202,13 @@ export function begin(s: Session, participants: Participant[], c: Settings): Ses
   const number = old?.phase === "pause" ? old.number : (old?.number ?? 0) + 1;
   const seats = scoringParticipants(participants, s.playMode).map((p) => p.id);
   if (!seats.length || number > c.rounds) throw Error("Нет участников или раундов");
+  if (c.dance) {
+    const take =
+      old?.phase === "pause"
+        ? (old.settings.take ?? 0)
+        : ((old?.settings.take ?? 3) + 1 + Math.floor(Math.random() * 3)) % 4;
+    c = { ...c, take };
+  }
   const slots = clipFor(c, number).stops.map((_, i) => i);
   return {
     ...active(s, { kind: "freeze", settings: c, number, slots, seats, rows: [], phase: "play" }),

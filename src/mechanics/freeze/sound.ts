@@ -1,3 +1,4 @@
+import { arrange } from "./arrangement";
 import { useEffect, useRef, useState } from "react";
 import { clock } from "../../data";
 import { grace, hold, prep, timeline, type Round } from "./logic";
@@ -57,6 +58,10 @@ export function useBeat(r: Round | null, startedAt: number | null, step: number,
       o.start(at);
       o.stop(at + d + 0.01);
     };
+    if (r.settings.dance) {
+      arrange(r, note);
+      return () => channel.disconnect();
+    }
     const bpm = clip.bpm,
       sixteenth = 15 / bpm,
       index = (r.settings.first + r.number - 1) % patterns.length;

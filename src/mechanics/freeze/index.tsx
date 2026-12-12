@@ -19,6 +19,7 @@ import {
   sample,
   total,
   clips,
+  dances,
   clipFor,
   missing,
   labels,
@@ -33,6 +34,7 @@ export function Editor({
   editable,
 }: Pick<EditorProps<Settings>, "content" | "onChange" | "editable">) {
   const track = clipFor(c);
+  const list = c.dance ? dances : clips;
   return (
     <div className="jr-ice ice-editor">
       <label>
@@ -53,7 +55,7 @@ export function Editor({
           value={c.first}
           onChange={(e) => onChange({ ...c, first: Number(e.target.value) })}
         >
-          {clips.map((t, i) => (
+          {list.map((t, i) => (
             <option key={t.id} value={i}>
               {t.id} · {t.name} · {t.duration} с
             </option>
@@ -98,9 +100,24 @@ export function Editor({
           ))}
         </select>
       </label>
+      {c.hero !== "neon" && (
+        <label>
+          Программа
+          <select
+            disabled={!editable}
+            value={c.dance ? "dance" : "classic"}
+            onChange={(e) => onChange(parse({ ...c, dance: e.target.value === "dance" }))}
+          >
+            <option value="dance">Танцевальные серии</option>
+            <option value="classic">Классика</option>
+          </select>
+        </label>
+      )}
       <p>
-        Остановки первого трека на отметках {track.stops.join(" · ")} с. После сигнала даём 0,5 с на реакцию, затем 1,5
-        с проверяем телефон. Каждый раунд открывает следующий трек.
+        {c.dance
+          ? "Повторяйте движения за героиней. Время остановок заранее не показываем."
+          : "Остановки первого трека на отметках " + track.stops.join(" · ") + " с."}{" "}
+        После сигнала даём 0,5 с на реакцию, затем 1,5 с проверяем телефон. Каждый раунд открывает следующий трек.
       </p>
     </div>
   );
@@ -145,7 +162,7 @@ export function Host({
     : [];
   const rows = r && playing ? evaluate(r, st.step, rehearsal ? example : answers) : (r?.rows ?? []);
   const lost = missing(rows),
-    track = clipFor(content, r?.number);
+    track = clipFor(r?.settings ?? content, r?.number);
   const award = (change: SessionChange) => ({
     ...change,
     expect: { phase: st.phase, step: st.step, stage: st.stage, result: resultKey(st.result) },
@@ -185,11 +202,14 @@ export function Host({
           )}
           {r && playing && !ended && (
             <p>
-              До итогов {Math.ceil((total(r) - elapsed) / 1000)} с · сигналы на{" "}
-              {timeline(r)
-                .stops.map((t) => t / 1000)
-                .join(" · ")}{" "}
-              с
+              До итогов {Math.ceil((total(r) - elapsed) / 1000)} с
+              {r.settings.dance
+                ? " · Следите за музыкой"
+                : " · сигналы на " +
+                  timeline(r)
+                    .stops.map((t) => t / 1000)
+                    .join(" · ") +
+                  " с"}
             </p>
           )}
           {r && (scored || ended) && (
@@ -263,7 +283,7 @@ export const freeze: Mechanic<Settings, Reply> = {
   ownAward: true,
   ownMusic: true,
   takesAudio: (s) => read(s.state.result)?.phase === "play",
-  create: () => parse({ hero: "iskra" }),
+  create: () => parse({ hero: "iskra", dance: true }),
   parse,
   mediaIds: () => [],
   Editor,

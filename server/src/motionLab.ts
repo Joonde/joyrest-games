@@ -1,3 +1,4 @@
+import { registerMotionParty, partyArt } from "./motionParty";
 import { randomBytes } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -26,13 +27,20 @@ const assets = new Map([
   ["/", "start.html"],
   ["/memory", "memory.html"],
   ["/freeze", "freeze.html"],
+  ["/wall", "duo.html"],
+  ["/mime", "duo.html"],
   ["/camera", "index.html"],
   ["/qr.js", "qr.js"],
   ["/pose.task", "pose.task"],
   ["/vision_bundle.mjs", "vision_bundle.mjs"],
 ]);
+for (const hero of ["joy", "iskra"])
+  for (const sheet of partyArt) {
+    const name = hero + "-" + sheet + ".webp";
+    assets.set("/duo/" + name, "duo/" + name);
+  }
 for (const hero of ["neon", "iskra", "joy"]) {
-  for (const motion of [0, 1, 2]) {
+  for (const motion of [0, 1, 2, ...(hero === "neon" ? [] : ["d0", "d1", "d2", "d3", "d4", "d5"])]) {
     const file = hero + "-" + motion + ".webp";
     assets.set("/" + file, file);
   }
@@ -58,6 +66,7 @@ const csp =
 
 // Обмен только описаниями соединения. Видео не проходит через приложение.
 export function registerMotionLab(app: FastifyInstance, dir: string) {
+  registerMotionParty(app);
   const rooms = new Map<string, Room>();
   const prune = () => {
     for (const [k, v] of rooms) if (Date.now() >= v.until) rooms.delete(k);
